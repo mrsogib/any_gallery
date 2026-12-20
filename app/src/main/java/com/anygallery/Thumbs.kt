@@ -27,6 +27,9 @@ object Thumbs {
 
     fun cached(key: String): Bitmap? = cache.get(key)
 
+    /** Forget all small pictures (used after a file was replaced by an edit). */
+    fun clear() = cache.evictAll()
+
     /** Small cached bitmap (grid thumbnails, trash thumbnails). */
     fun load(view: ImageView, key: String, decode: () -> Bitmap?) {
         view.tag = key

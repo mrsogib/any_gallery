@@ -18,10 +18,16 @@ data class MediaItem(
 ) {
     /** Images and videos can share the same numeric id, so the full uri text is our unique key. */
     val key: String get() = uri.toString()
+
+    /** Favourites are remembered by file path (falls back to the uri when the path is unknown). */
+    val favKey: String get() = path ?: uri.toString()
+
+    /** Folder this file lives in. */
+    val dir: String? get() = path?.substringBeforeLast('/', "")?.ifEmpty { null }
 }
 
-/** A folder (album) of media. */
-data class Bucket(val id: Long, val name: String, val count: Int, val cover: MediaItem)
+/** A folder (album). [cover] is null for an empty folder the user created. */
+data class Bucket(val id: Long, val name: String, val count: Int, val cover: MediaItem?, val dir: String?)
 
 /** Gives the viewer screen the list to page through (avoids passing thousands of items in an Intent). */
 object ViewerSession {

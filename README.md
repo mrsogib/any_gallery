@@ -1,7 +1,7 @@
 # Any Gallery
 
-A simple Android gallery app written **100% in Kotlin** (no Java files). It shows photos and videos,
-has a photo editor, a basic video trimmer and its own Trash.
+A gallery app for Android written **100% in Kotlin** (no Java files). It shows photos and videos, has a
+Snapseed-style photo editor, a video trimmer, favourites, folders and its own Trash.
 Works on **Android 6 (API 23) up to Android 16 and above**.
 (API = Application Programming Interface level, the number Android uses for each version.)
 
@@ -10,31 +10,31 @@ Works on **Android 6 (API 23) up to Android 16 and above**.
 ## 1. OWNER'S RULES - KEEP THESE STRICTLY
 
 These are the owner's instructions. **Do not change or remove a rule without the owner's approval.**
-If the owner gives a new instruction, add it to this list (see section 2).
+If the owner gives a new instruction, add it to this list and to the contribution log (section 2).
 
 1. **Name:** "Any Gallery".
 2. **Language and versions:** 100% Kotlin. Must work on Android 6 to 16 and above.
-3. **Keep it simple.** Show all known kinds of graphic files (photos, GIF, WebP, HEIC and so on, plus video).
-4. **Editor:** usability at the level of Snapseed.
+3. **Show all known kinds of graphic files** (photos, GIF, WebP, HEIC and so on, plus video).
+4. **Editor:** usability at the level of Snapseed, with all the other Snapseed tools. No trained-model (machine learning) editing is needed.
 5. **Free crop:**
    - The **4 corners** can be placed anywhere. The output image becomes a rectangle of suitable size.
-   - The **4 sides** can be grabbed and dragged to move around.
-   - If the free crop gives a weird (stretched) rectangle, there must be a **height reducing** control
-     to fix the aspect ratio (shape), and a similar **width control** too.
-6. **Video trimmer:** basic only. The user picks a selection and can either **keep** it or **discard** it. Nothing more.
+   - The **4 sides** can be grabbed and dragged.
+   - If the free crop gives a weird (stretched) rectangle, a **height reducing** control fixes the aspect ratio, with a similar **width control**.
+   - Crop also has **preset ratios** (Original, 1:1, 4:3, 3:2, 16:9, 5:4 + portrait swap), not only free crop.
+6. **Video trimmer:** the user selects a part and either **keeps** it or **discards** it. Nothing more. Cuts must be **exact** (millisecond), not snapped to keyframes.
 7. **Delete = Trash:**
-   - Deleting an item moves it to Trash, **without asking by default**, for files **up to 3 GB**.
+   - Deleting moves the item to Trash **without asking by default**, for files **up to 3 GB**.
    - There is an **option to ask first**.
-   - **Never delete for good at once.**
-8. **Trash auto-delete:** only items that are **older than 45 days**, each by its own age.
-   It must **not** wipe everything every 45 days of app use.
-9. **Inspiration:** Goodwy's Right Gallery, **but** it gives the user too much functionality. Do **not** hand
-   many options to the user. Ask the owner what to hand over and what to keep as a default.
-10. **Repository zip:** the app code is at the top level of the zip (no extra folder around it).
-11. **README + comments:** this README keeps the owner's rules strictly. Code blocks carry comments that
-    explain **why** and **what** the code does for the app.
-12. **Future developers:** add your contribution to the log in section 2, keep this section, and update it
-    when more things come up.
+   - **Never delete for good at once.** The only exception the owner approved: files **over 3 GB** cannot go to Trash, so they are deleted permanently (always after a confirmation).
+8. **Trash auto-delete:** only items **older than 45 days**, each by its own age. Never "everything every 45 days".
+9. **Inspiration:** Goodwy's Right Gallery, **but** do not hand many options to the user. Ask the owner what to hand over and what to keep as a default.
+10. **Owner-approved user options (the ONLY ones):** Ask before moving to Trash; Open the app on (All / Albums / Favourites); Sort (by date, name, size; ascending or descending).
+11. **Layout rules from the owner:** Trash is hidden in the top dropdown menu (not on the main screen). Icons, not text, for actions on the photo and video views. The **Delete button is at the TOP** of the screen (so it is not hit by accident). Video player: swipe gestures for brightness and volume, selectable playback speed.
+12. **Normal gallery features** are wanted: select, copy, move, delete, create folders, favourites, rename, details, share, search, slideshow, and so on.
+13. **All files access** is fine on the owner's phone (used for silent Trash, copy, move, rename).
+14. **Repository zip:** the app code is at the top level of the zip (no extra folder around it).
+15. **README + comments:** this README keeps the owner's rules strictly. Code blocks carry comments explaining **why** and **what** they do.
+16. **Future developers:** add your contribution to the log in section 2, keep this section, and update it when more things come up. The owner will keep giving recommendations.
 
 ---
 
@@ -44,103 +44,86 @@ Please do all of these:
 
 - Keep section 1 true. If the owner adds or changes a rule, update section 1 in the same commit.
 - Comment new code with **why** and **what** (same style as the existing files).
-- Spell out abbreviations the first time you use them (for example EXIF = Exchangeable Image File Format).
-- Add one row to the contribution log below for every change. Keep this section for the next developer.
-- If something new comes up (a decision, a limit, a bug that needs the owner), write it in
-  "Open questions for the owner" (section 5) or "Known limits" (section 6).
+- Spell out abbreviations the first time (for example EXIF = Exchangeable Image File Format).
+- Add one row to the contribution log for every change.
+- New decisions, limits or questions for the owner go in sections 5 and 6.
 
 ### Contribution log
 
 | Date | Who | What changed | Why |
 |------|-----|--------------|-----|
-| 2026-12-19 | First version (built in a Claude chat) | Whole app: gallery grid + albums, viewer, editor (Tune, Filters, free 4-corner Crop, Rotate), video trimmer (keep/discard), Trash (45 days per item), one setting | Owner's request, section 1 |
+| 2026-12-19 | First version (Claude chat) | Gallery grid + albums, viewer, editor (4-corner crop, rotate, tune, filters), video trimmer, Trash (45 days per item) | Owner's first request |
+| 2026-12-19 | Second version (Claude chat) | 29 editor tools (all Snapseed tools except Head Pose), Intensity sliders, ratio crop, Doodle, Undo/Redo on disk, Save / Replace / PNG; exact video cut (Media3); permanent delete over 3 GB; home redesign (icons, bottom tabs, date headers, sort, favourites, search, default tab, copy/move/new folder/rename/details, slideshow, set as); gesture video player with speed; Trash multi-restore | Owner's second and third requests |
 |  |  |  |  |
 
 ---
 
-## 3. How the owner's rules are built (where to look)
+## 3. Where things are
 
-| Rule | Where in the code |
-|------|-------------------|
-| Delete goes to Trash silently, optional "ask first" | `DeleteFlow.kt`, setting in `Prefs.kt` and `MainActivity.showSettings()` |
-| 3 GB limit, 45 days, per-item clean-up | `TrashManager.kt` (`MAX_BYTES`, `RETENTION_DAYS`, `purgeExpired`) |
-| Never delete for good at once | `DeleteFlow.kt` only moves. Only `TrashActivity.kt` can delete forever, one item, after a confirm. There is no "empty trash" button |
-| Free 4-corner crop, side dragging | `EditorCanvas.kt` (touch), `ColorOps.kt` (`QuadWarp` = the stretch maths) |
-| Width / Height fix | `EditorActivity.kt` crop panel (Width % and Height % sliders, live preview) |
-| Keep / Discard trimmer | `TrimActivity.kt`, `VideoTrimmer.kt`, `RangeBar.kt` |
-| Android 6 to 16 | `app/build.gradle.kts` (`minSdk 23`), version checks in `Perms.kt`, `MediaSaver.kt`, `ImageIO.kt` |
+| Topic | Files |
+|-------|-------|
+| Home screen, tabs, selection, sort, settings | `MainActivity.kt`, `Sorter.kt`, `Prefs.kt`, `Favs.kt` |
+| Copy / move / rename / folders | `FileOps.kt`, `Dialogs.kt` |
+| Photo viewer (icons, delete at top) | `ViewerActivity.kt`, `ZoomImageView.kt` |
+| Video player (gestures, speed) | `VideoActivity.kt` |
+| Trash (3 GB, 45 days per item, never empty-all) | `TrashManager.kt`, `TrashActivity.kt`, `DeleteFlow.kt` |
+| Editor screen, undo/redo, save | `EditorActivity.kt`, `EditorCanvas.kt`, `History.kt` |
+| Editor tools (plug-in system) | `ToolBase.kt`, `ToolList.kt`, `SpecialTools.kt`, `Fx.kt`, `Pix.kt`, `ColorOps.kt` |
+| Video trimmer | `TrimActivity.kt`, `ExactTrimmer.kt` (exact), `VideoTrimmer.kt` (fast fallback), `RangeBar.kt` |
+| Icons, shared UI | `Icons.kt`, `Ui.kt` |
 
-### How Trash works (important)
-- Android normally asks for confirmation on every delete and keeps a system Trash for only 30 days.
-  The owner wants silent + 45 days, so the app keeps **its own Trash folder**
-  (`Android/data/com.anygallery/files/trash`) with an `index.json` list.
-- Silent moves need **direct file access**: "All files access" on Android 11+, the write permission on Android 6-10.
-  The app explains this once. If the user says no, Android 11+ falls back to the **system Trash** (with Android's confirmation).
-- Each item stores its own trashed time. On app start, items with age >= 45 days are removed; others are untouched.
-- Files over 3 GB are **not** deleted at all (they cannot go to Trash). The user is told.
+### Adding an editor tool
+1. Simple sliders + choices + one effect: add a `SimpleTool(...)` in `ToolList.kt` and an effect function in `Fx.kt`
+   (slider order must match the `v(i)` numbers used in the function). Set `intensity = true` to get an Intensity slider.
+2. Needs finger input or special controls: write a `Tool` subclass (see `SpecialTools.kt`).
+3. Add it to `Tools.all()`.
 
-### How the editor works
-- Tune (brightness, contrast, saturation, warmth, vignette) and Filters are live and lossless until Save.
-- Crop and Rotate change the picture itself. Undo remembers the last 2 steps (`UNDO_DEPTH`).
-- Save writes a **new copy** into `Pictures/AnyGallery`. The original is never changed.
-- Big photos are shown from a smaller preview (`PREVIEW_SIDE`) so old phones do not crash.
-  The edited picture is limited to `MAX_EDIT_SIDE` = 4096 px on the long side.
+### Editor tool list (29)
+Looks, Tune (brightness, contrast, saturation, ambiance, highlights, shadows, warmth), Details (structure, sharpening), Curves (RGB + 3 colours),
+White balance (manual + auto), Crop (free + ratios), Rotate (90, flip, straighten), Perspective, Expand, Selective (5 control points), Brush
+(dodge, burn, exposure, warm, cool, saturate, desaturate), Healing, Doodle, Vignette, Text, Frames, Lens blur, Glamour glow, Tonal contrast,
+HDR scape, Drama, Grunge, Grainy film, Vintage, Retrolux, Noir, Black & white, Face (skin smoothing, eye clarity, spotlight), Double exposure.
+All effects are our own approximations of Snapseed's look, written without any image library.
+Not built: Snapseed's "Head Pose" (needs a trained face model - the owner said model-based tools are not needed).
 
-### How the trimmer works
-- It copies the video without re-encoding (fast, no quality loss, no extra library).
-- Because of that, cuts snap to keyframes (full pictures): Keep mode may include a little extra at the start;
-  Discard mode may remove a little extra after the selection. Frame-exact cutting would need re-encoding
-  (for example Media3 Transformer) - ask the owner first.
-- Saves a new file into `Movies/AnyGallery`.
+### Trash in short
+- Own folder `Android/data/com.anygallery/files/trash` with `index.json`. Each item stores its own trashed time.
+- On app start, only items whose own age is >= 45 days are removed.
+- Silent moves need "All files access" (Android 11+) or the write permission (Android 6-10). Without it Android 11+ uses the system Trash with its own confirmation.
+- Files over 3 GB: permanent delete after a confirmation dialog.
+
+### Editor memory design (old phones)
+Full picture limited to `MAX_EDIT_SIDE` (3072 px, in `EditorActivity`), a smaller preview (1600 px) is shown, Undo/Redo steps are stored on disk.
+
+### Video trimmer
+Exact cut re-encodes with Media3 Transformer (millisecond accurate, slower, compresses once more). If a phone/video cannot do that, it falls back to a lossless keyframe cut and tells the user.
 
 ---
 
 ## 4. Build
 
-**Android Studio:** open this folder, let Gradle sync, press Run. (JDK 17.)
+**Android Studio:** open this folder, let Gradle sync, press Run (JDK 17).
+**GitHub Actions:** `.github/workflows/build.yml` builds a debug APK (Android Package) on every push; download it from the run's Artifacts.
+No Gradle wrapper files are included (Android Studio does not need them; or run `gradle wrapper` once).
 
-**GitHub Actions:** `.github/workflows/build.yml` builds a debug APK (Android Package) on every push.
-Download it from the run's **Artifacts**.
-
-No Gradle wrapper files are included. Android Studio does not need them; on the command line use an
-installed Gradle 8.9+ (`gradle assembleDebug`) or run `gradle wrapper` once.
-
-Versions: Android Gradle Plugin 8.7.3, Kotlin 2.0.21, compileSdk 35, targetSdk 35.
-Raise `targetSdk` to 36 only after testing on Android 16.
-
-Libraries (only AndroidX): core-ktx, appcompat, recyclerview, viewpager2, exifinterface.
-The whole interface is built in Kotlin code, so there are no layout XML files.
+Versions: Android Gradle Plugin 8.7.3, Kotlin 2.0.21, compileSdk 35, targetSdk 35 (raise to 36 only after testing on Android 16).
+Libraries: AndroidX (core-ktx, appcompat, recyclerview, viewpager2, exifinterface) and Media3 (common, transformer) 1.4.1.
+The whole interface is built in Kotlin code (no layout XML); icons are drawn in code (`Icons.kt`).
 
 ---
 
-## 5. Open questions for the owner (decisions needed)
+## 5. Open questions for the owner
 
-Rule 9 says: ask what to hand to the user and what to keep as a default.
-Right now the **only** user option is "Ask before moving to Trash" (default: off).
-
-| Topic | Current default (not user-changeable) | Hand to user? |
-|-------|----------------------------------------|---------------|
-| Delete asks first | Off (user can turn on) | Already user option |
-| Trash days | 45 | ? |
-| Trash size limit | 3 GB per file | ? |
-| Edit save | New copy, original kept | ? (overwrite option) |
-| Edit JPEG quality | 95 | ? |
-| Sort order | Newest first | ? |
-| Grid size | Automatic from screen width | ? |
-| Theme | Dark only | ? (light / system) |
-| Files over 3 GB | Not deleted, user told | ? (ask to delete for good) |
-| Delete forever in Trash | One item at a time, confirm | ? |
-
-Added beyond the owner's list (owner to confirm or remove): multi-select (long-press), Share button,
-Trash screen with Restore, the one-time "All files access" explanation, and "Allow silent Trash" in Settings.
+- Edit size: `MAX_EDIT_SIDE` is 3072 px. Higher = sharper but can crash old phones. Keep?
+- Exact video cut is slower than a lossless cut. Keep exact as the only mode?
+- More options to hand to the user? Current list: section 1, rule 10.
+- Not built yet (owner to choose): pinch-to-zoom grid size, hidden/private folder, delete a whole album, video loop/mute, "open with Any Gallery" from other apps, light theme, doodle shapes (arrow, rectangle).
 
 ## 6. Known limits
 
-- Built without a compiler in the authoring environment: **run a first build and test on a real phone**
-  (Android 6, 10, 13/14 and 16 if possible) and log fixes in section 2.
-- Formats shown are the ones Android's media database and the phone's decoders support
-  (SVG and camera RAW depend on the phone). Animated GIF/WebP play in the viewer on Android 9+ only.
-- Editing a GIF or a video frame uses the first frame / still picture only.
+- The first version was written without a compiler or a phone: **run a first build and test on real devices** (Android 6, 10, 13/14, 16 if possible) and log fixes in section 2.
+- Formats shown depend on Android's media database and the phone's decoders (SVG and camera RAW vary by phone). Animated GIF/WebP play only on Android 9+.
+- Editing a GIF or video frame uses a still picture.
 - Trash clean-up runs when the app is opened (no background service).
-- Opening a photo from another app ("Open with Any Gallery") is not built yet.
-- Google Play may reject "All files access" for gallery apps. It is fine for GitHub / side-loaded APKs.
+- Face tool uses Android's small built-in face finder; it may miss faces in difficult photos.
+- Google Play may reject "All files access" for gallery apps. Fine for GitHub / side-loaded APKs.

@@ -16,11 +16,24 @@ object MediaRepository {
         return out
     }
 
-    /** Groups an already newest-first list into folders (first item of each = cover). */
-    fun buckets(items: List<MediaItem>): List<Bucket> =
-        items.groupBy { it.bucketId }
-            .map { (id, list) -> Bucket(id, list[0].bucketName, list.size, list[0]) }
-            .sortedByDescending { it.cover.dateMs }
+    /**
+     * Groups items into folders. [customDirs] = folders the user created in the app; they are listed
+     * even when empty (MediaStore only knows folders that contain media).
+     */
+    fun buckets(items: List<MediaItem>, customDirs: Set<String> = emptySet()): List<Bucket> {
+        val out = ArrayList<Bucket>()
+        val seen = HashSet<String>()
+        for ((id, list) in items.groupBy { it.bucketId }) {
+            val cover = list.maxByOrNull { it.dateMs }
+            out.add(Bucket(id, list[0].bucketName, list.size, cover, list[0].dir))
+            list[0].dir?.let { seen.add(it) }
+        }
+        for (d in customDirs) {
+            if (seen.contains(d) || !java.io.File(d).isDirectory) continue
+            out.add(Bucket(d.hashCode().toLong(), d.substringAfterLast('/'), 0, null, d))
+        }
+        return out
+    }
 
     private fun query(ctx: Context, base: Uri, video: Boolean, out: MutableList<MediaItem>) {
         // Column names are plain strings so they work on every Android version.

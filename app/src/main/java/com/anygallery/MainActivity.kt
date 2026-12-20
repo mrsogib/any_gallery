@@ -2,14 +2,22 @@ package com.anygallery
 
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Outline
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,62 +25,71 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 /**
- * Home screen. Two tabs: "All" (every photo/video, newest first) and "Albums" (folders).
- * Long-press an item to select several (then Share / Delete).
- * Delete = move to Trash (see DeleteFlow). Only ONE setting exists on purpose (see showSettings).
+ * Home screen.
+ *  - Bottom tabs (icons): All, Albums, Favourites. The tab opened at start is a Setting.
+ *  - Top bar: search, select, and a dropdown (Sort, New folder, Trash, Settings) - Trash is hidden in the dropdown on purpose.
+ *  - Long-press selects; selection shows Delete at the TOP (hard to hit by accident) and Share / Copy / Move / Favourite at the bottom.
+ *  - Date headers group the grid when sorting by date.
  */
 class MainActivity : AppCompatActivity() {
 
-    private enum class Tab { ALL, ALBUMS }
-
     private lateinit var prefs: Prefs
     private lateinit var topBar: TopBar
-    private lateinit var tabsRow: LinearLayout
+    private lateinit var searchRow: LinearLayout
+    private lateinit var searchBox: EditText
     private lateinit var recycler: RecyclerView
     private lateinit var grid: GridLayoutManager
     private lateinit var emptyBox: LinearLayout
     private lateinit var emptyText: TextView
     private lateinit var emptyButton: TextView
+    private lateinit var navBar: LinearLayout
+    private lateinit var actionBar: LinearLayout
 
     private val adapter = CellAdapter()
     private var all: List<MediaItem> = emptyList()
-    private var tab = Tab.ALL
-    private var openBucket: Long? = null               // set while inside one album
-    private val selected = LinkedHashSet<String>()     // keys of selected items
+    private var rows: List<Any> = emptyList()             // MediaItem | Bucket | String (date header)
+    private var tab = 0                                   // 0 All, 1 Albums, 2 Favourites
+    private var openBucket: Bucket? = null
+    private var query = ""
+    private var searching = false
+    private val selected = LinkedHashSet<String>()
     private var askedPermission = false
 
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         askedPermission = true
         onPermissionChecked()
     }
-
     private val deleteFlow = DeleteFlow(this) { gone -> onItemsDeleted(gone) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        tab = prefs.defaultTab
         buildUi()
-        // Owner rule: clean only items that are 45+ days old, each by its own age.
-        Thread { TrashManager.purgeExpired(applicationContext) }.start()
+        Thread { TrashManager.purgeExpired(applicationContext) }.start()    // only items 45+ days old, each by its own age
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
-                    selected.isNotEmpty() -> { selected.clear(); refreshUi() }
+                    selected.isNotEmpty() -> { selected.clear(); refresh() }
+                    searching -> closeSearch()
                     openBucket != null -> { openBucket = null; refresh() }
                     else -> finish()
                 }
             }
         })
-
         if (Perms.hasRead(this)) onPermissionChecked() else permLauncher.launch(Perms.readPermissions())
     }
 
     override fun onResume() {
         super.onResume()
-        // Reload every time we come back (an edit, trim or restore may have changed the list).
         if (Perms.hasRead(this)) loadMedia()
     }
 
@@ -96,78 +113,148 @@ class MainActivity : AppCompatActivity() {
         topBar = TopBar(this, "Any Gallery") { handleBackFromBar() }
         root.addView(topBar, LinearLayout.LayoutParams(MATCH, WRAP))
 
-        tabsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        root.addView(tabsRow, LinearLayout.LayoutParams(MATCH, WRAP))
+        searchRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setBackgroundColor(C.BAR); visibility = View.GONE }
+        searchBox = EditText(this).apply {
+            hint = "Search by name or folder"; setSingleLine(); setTextColor(C.TEXT); setHintTextColor(C.SUB)
+            addTextChangedListener(object : TextWatcher {
+                override fun afterTextChanged(s: Editable?) { query = s?.toString()?.trim() ?: ""; refresh() }
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            })
+        }
+        searchRow.addView(searchBox, LinearLayout.LayoutParams(0, WRAP, 1f).apply { setMargins(dp(16), 0, 0, 0) })
+        searchRow.addView(iconView(Ic.CLOSE, C.TEXT, 20, "Close search") { closeSearch() })
+        root.addView(searchRow, LinearLayout.LayoutParams(MATCH, WRAP))
 
         val body = FrameLayout(this)
         grid = GridLayoutManager(this, spanCount())
-        recycler = RecyclerView(this).apply { layoutManager = grid; adapter = this@MainActivity.adapter }
+        grid.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
+            override fun getSpanSize(position: Int): Int = if (rows.getOrNull(position) is String) grid.spanCount else 1
+        }
+        recycler = RecyclerView(this).apply { layoutManager = grid; adapter = this@MainActivity.adapter; clipToPadding = false; setPadding(dp(2), 0, dp(2), 0) }
         body.addView(recycler, FrameLayout.LayoutParams(MATCH, MATCH))
-
         emptyBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; visibility = View.GONE }
         emptyText = TextView(this).apply { setTextColor(C.SUB); gravity = Gravity.CENTER; setPadding(dp(24), dp(8), dp(24), dp(8)) }
         emptyButton = chip("Allow access", true) { onEmptyButton() }
-        emptyBox.addView(emptyText)
-        emptyBox.addView(emptyButton)
+        emptyBox.addView(emptyText); emptyBox.addView(emptyButton)
         body.addView(emptyBox, FrameLayout.LayoutParams(MATCH, MATCH))
         root.addView(body, LinearLayout.LayoutParams(MATCH, 0, 1f))
+
+        navBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(C.BAR) }
+        root.addView(navBar, LinearLayout.LayoutParams(MATCH, WRAP))
+        actionBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(C.BAR); gravity = Gravity.CENTER; visibility = View.GONE }
+        root.addView(actionBar, LinearLayout.LayoutParams(MATCH, WRAP))
         setContentView(root)
-        refreshUi()
+        refreshChrome()
     }
 
     private fun handleBackFromBar() {
-        if (selected.isNotEmpty()) selected.clear() else openBucket = null
+        when {
+            selected.isNotEmpty() -> selected.clear()
+            else -> openBucket = null
+        }
         refresh()
     }
 
-    /** Rebuilds the top bar and tab row for the current state. */
-    private fun refreshUi() {
+    private fun closeSearch() {
+        searching = false; query = ""; searchBox.setText(""); searchRow.visibility = View.GONE; refresh()
+    }
+
+    /** Rebuilds top bar, bottom tabs and the selection action bar for the current state. */
+    private fun refreshChrome() {
         val selecting = selected.isNotEmpty()
+        topBar.clearActions()
         when {
             selecting -> {
                 topBar.setTitleText("${selected.size} selected")
-                topBar.setBackVisible(true)
-                topBar.setActions(
-                    "Share" to { ShareHelper.share(this, selectedItems()) },
-                    "Delete" to { deleteFlow.delete(selectedItems()) }
-                )
-            }
-            openBucket != null -> {
-                topBar.setTitleText(all.firstOrNull { it.bucketId == openBucket }?.bucketName ?: "Album")
-                topBar.setBackVisible(true)
-                topBar.setActions("Trash" to { startActivity(Intent(this, TrashActivity::class.java)) })
+                topBar.setBackVisible(true); topBar.setBackIcon(Ic.CLOSE)
+                topBar.addIcon(Ic.CHECK_CIRCLE, "Select all") { selectAll() }
+                topBar.addIcon(Ic.DELETE, "Delete", C.DANGER) { deleteFlow.delete(selectedItems()) }      // Delete is at the TOP
+                topBar.addIcon(Ic.MORE, "More") { selectionMenu(it) }
             }
             else -> {
-                topBar.setTitleText("Any Gallery")
-                topBar.setBackVisible(false)
-                topBar.setActions(
-                    "Trash" to { startActivity(Intent(this, TrashActivity::class.java)) },
-                    "Settings" to { showSettings() }
-                )
+                topBar.setTitleText(openBucket?.name ?: when (tab) { 1 -> "Albums"; 2 -> "Favourites"; else -> "Any Gallery" })
+                topBar.setBackVisible(openBucket != null); topBar.setBackIcon(Ic.BACK)
+                topBar.addIcon(Ic.SEARCH, "Search") { searching = true; searchRow.visibility = View.VISIBLE; searchBox.requestFocus() }
+                topBar.addIcon(Ic.MORE, "More") { mainMenu(it) }
             }
         }
-        tabsRow.removeAllViews()
-        if (!selecting && openBucket == null) {
-            for (t in Tab.values()) {
-                val label = if (t == Tab.ALL) "All" else "Albums"
-                val c = chip(label, tab == t) { tab = t; refresh() }
-                tabsRow.addView(c, LinearLayout.LayoutParams(0, WRAP, 1f))
-            }
-            tabsRow.visibility = View.VISIBLE
-        } else {
-            tabsRow.visibility = View.GONE
+        // bottom tabs (icons)
+        navBar.removeAllViews()
+        val tabs = listOf(Triple(Ic.GRID, "All", 0), Triple(Ic.FOLDER, "Albums", 1), Triple(Ic.HEART, "Favourites", 2))
+        for ((icon, label, idx) in tabs) {
+            val on = tab == idx && openBucket == null || (openBucket != null && idx == 1)
+            val item = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(6)) }
+            item.addView(ImageView(this).apply { setImageDrawable(IconDrawable(icon, if (on) C.ACCENT else C.SUB)) }, LinearLayout.LayoutParams(dp(24), dp(24)))
+            item.addView(TextView(this).apply { text = label; textSize = 11f; setTextColor(if (on) C.ACCENT else C.SUB); gravity = Gravity.CENTER })
+            item.setOnClickListener { tab = idx; openBucket = null; selected.clear(); refresh() }
+            navBar.addView(item, LinearLayout.LayoutParams(0, WRAP, 1f))
         }
-        adapter.notifyDataSetChanged()
+        navBar.visibility = if (selecting) View.GONE else View.VISIBLE
+        // selection actions at the bottom: Share, Copy, Move, Favourite
+        actionBar.removeAllViews()
+        if (selecting) {
+            actionBar.addView(iconView(Ic.SHARE, C.TEXT, 24, "Share") { ShareHelper.share(this, selectedItems()) })
+            actionBar.addView(iconView(Ic.COPY, C.TEXT, 24, "Copy to folder") { chooseFolder(false) })
+            actionBar.addView(iconView(Ic.MOVE, C.TEXT, 24, "Move to folder") { chooseFolder(true) })
+            val items = selectedItems()
+            val allFav = items.isNotEmpty() && items.all { Favs.isFav(this, it) }
+            actionBar.addView(iconView(if (allFav) Ic.HEART_FILL else Ic.HEART, if (allFav) C.DANGER else C.TEXT, 24, "Favourite") {
+                Favs.set(this, items, !allFav); selected.clear(); refresh()
+            })
+            for (i in 0 until actionBar.childCount) actionBar.getChildAt(i).layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
+            actionBar.visibility = View.VISIBLE
+        } else actionBar.visibility = View.GONE
     }
 
-    private fun selectedItems(): List<MediaItem> = all.filter { selected.contains(it.key) }
+    private fun selectionMenu(anchor: View) {
+        val m = PopupMenu(this, anchor)
+        val single = selected.size == 1
+        if (single) { m.menu.add(0, 1, 0, "Rename"); m.menu.add(0, 2, 1, "Details") }
+        m.menu.add(0, 3, 2, "Select none")
+        m.setOnMenuItemClickListener {
+            val item = selectedItems().firstOrNull()
+            when (it.itemId) {
+                1 -> item?.let { i -> Dialogs.prompt(this, "Rename", i.name, "Rename") { n ->
+                    Thread {
+                        val ok = FileOps.rename(applicationContext, i, n)
+                        runOnUiThread { if (!ok) toast("Could not rename (name may exist)."); selected.clear(); loadMedia() }
+                    }.start()
+                } }
+                2 -> item?.let { i -> Dialogs.info(this, i) }
+                3 -> { selected.clear(); refresh() }
+            }
+            true
+        }
+        m.show()
+    }
+
+    /** The dropdown: Sort, New folder, Trash (hidden here, not on the main screen), Settings. */
+    private fun mainMenu(anchor: View) {
+        val m = PopupMenu(this, anchor)
+        m.menu.add(0, 1, 0, "Sort by\u2026")
+        m.menu.add(0, 2, 1, "New folder")
+        m.menu.add(0, 3, 2, "Trash")
+        m.menu.add(0, 4, 3, "Settings")
+        m.setOnMenuItemClickListener {
+            when (it.itemId) {
+                1 -> showSort()
+                2 -> newFolder()
+                3 -> startActivity(Intent(this, TrashActivity::class.java))
+                4 -> showSettings()
+            }
+            true
+        }
+        m.show()
+    }
 
     // ---------------- data ----------------
 
-    private fun visibleRows(): List<Any> = when {
-        openBucket != null -> all.filter { it.bucketId == openBucket }
-        tab == Tab.ALL -> all
-        else -> MediaRepository.buckets(all)
+    private fun selectedItems(): List<MediaItem> = all.filter { selected.contains(it.key) }
+
+    private fun selectAll() {
+        rows.filterIsInstance<MediaItem>().forEach { selected.add(it.key) }
+        refresh()
     }
 
     private fun loadMedia() {
@@ -177,14 +264,53 @@ class MainActivity : AppCompatActivity() {
         }.start()
     }
 
+    private fun dayLabel(ms: Long): String {
+        val now = Calendar.getInstance()
+        val d = Calendar.getInstance().apply { timeInMillis = ms }
+        val sameYear = now.get(Calendar.YEAR) == d.get(Calendar.YEAR)
+        val diff = now.get(Calendar.DAY_OF_YEAR) - d.get(Calendar.DAY_OF_YEAR)
+        return when {
+            sameYear && diff == 0 -> "Today"
+            sameYear && diff == 1 -> "Yesterday"
+            else -> SimpleDateFormat("EEE, d MMM yyyy", Locale.getDefault()).format(Date(ms))
+        }
+    }
+
+    /** Builds the list shown in the grid from tab, folder, search and sort. */
+    private fun buildRows() {
+        val q = query.lowercase()
+        fun matches(i: MediaItem) = q.isEmpty() || i.name.lowercase().contains(q) || i.bucketName.lowercase().contains(q)
+        val folder = openBucket
+        val out = ArrayList<Any>()
+        if (folder == null && tab == 1) {
+            val b = Sorter.buckets(MediaRepository.buckets(all, prefs.customFolders), prefs.sortBy, prefs.sortAsc)
+            out.addAll(b.filter { q.isEmpty() || it.name.lowercase().contains(q) })
+        } else {
+            var items = all.filter { matches(it) }
+            if (folder != null) items = items.filter { it.dir == folder.dir && (folder.dir != null || it.bucketId == folder.id) }
+            if (folder == null && tab == 2) items = items.filter { Favs.isFav(this, it) }
+            val sorted = Sorter.items(items, prefs.sortBy, prefs.sortAsc)
+            var last = ""
+            for (i in sorted) {
+                if (prefs.sortBy == 0) {                       // date headers only when sorting by date
+                    val label = dayLabel(i.dateMs)
+                    if (label != last) { out.add(label); last = label }
+                }
+                out.add(i)
+            }
+        }
+        rows = out
+    }
+
     private fun refresh() {
-        if (openBucket != null && all.none { it.bucketId == openBucket }) openBucket = null
+        if (openBucket != null && all.none { it.dir == openBucket!!.dir && it.dir != null } && openBucket!!.count > 0) openBucket = null
         selected.retainAll(all.map { it.key }.toSet())
-        refreshUi()
-        val empty = adapter.rows().isEmpty()
+        buildRows()
+        refreshChrome()
+        adapter.notifyDataSetChanged()
         if (Perms.hasRead(this)) {
-            emptyBox.visibility = if (empty) View.VISIBLE else View.GONE
-            emptyText.text = "No photos or videos found"
+            emptyBox.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+            emptyText.text = when { query.isNotEmpty() -> "Nothing found"; tab == 2 && openBucket == null -> "No favourites yet.\nOpen a photo and tap the heart."; else -> "No photos or videos found" }
             emptyButton.visibility = View.GONE
         }
     }
@@ -193,8 +319,36 @@ class MainActivity : AppCompatActivity() {
         val keys = gone.map { it.key }.toSet()
         all = all.filter { !keys.contains(it.key) }
         selected.clear()
-        toast("Moved ${gone.size} item(s) to Trash")
         refresh()
+    }
+
+    // ---------------- copy / move / folders ----------------
+
+    private fun chooseFolder(move: Boolean) {
+        val items = selectedItems()
+        if (!Perms.hasDirectAccess(this)) { toast("Allow \"All files access\" in Settings to copy or move."); return }
+        Dialogs.pickFolder(this, MediaRepository.buckets(all, prefs.customFolders), if (move) "Move to" else "Copy to") { dir ->
+            val busy = showBusy(if (move) "Moving\u2026" else "Copying\u2026")
+            Thread {
+                val n = FileOps.transfer(applicationContext, items, dir, move)
+                runOnUiThread {
+                    busy.dismiss()
+                    toast("${if (move) "Moved" else "Copied"} $n of ${items.size} item(s) to ${dir.name}")
+                    selected.clear(); loadMedia()
+                }
+            }.start()
+        }
+    }
+
+    private fun newFolder() {
+        Dialogs.prompt(this, "New folder", "", "Create") { n ->
+            val name = n.trim().replace("/", "")
+            if (name.isEmpty()) return@prompt
+            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), name)
+            if (!dir.exists() && !dir.mkdirs()) { toast("Could not create the folder."); return@prompt }
+            prefs.customFolders = prefs.customFolders + dir.absolutePath
+            tab = 1; openBucket = null; refresh()
+        }
     }
 
     // ---------------- permissions ----------------
@@ -216,34 +370,37 @@ class MainActivity : AppCompatActivity() {
         if (askedPermission) Perms.openAppSettings(this) else permLauncher.launch(Perms.readPermissions())
     }
 
-    /** One-time explanation of "All files access" (Android 11+). Needed only for the silent Trash. */
+    /** One-time explanation of "All files access" (Android 11+): silent Trash, copy and move need it. */
     private fun maybeExplainAllFiles() {
-        if (android.os.Build.VERSION.SDK_INT < 30) return
+        if (Build.VERSION.SDK_INT < 30) return
         if (Environment.isExternalStorageManager() || prefs.askedAllFiles) return
         prefs.askedAllFiles = true
-        AlertDialog.Builder(this)
-            .setTitle("Silent Trash")
-            .setMessage(
-                "To move deleted items to Any Gallery's Trash without asking every time, Android needs " +
-                    "\"All files access\".\n\nIf you skip this, Android will ask for confirmation on each delete " +
-                    "and use its own Trash (30 days)."
-            )
+        AlertDialog.Builder(this).setTitle("Allow all files access")
+            .setMessage("Any Gallery needs \"All files access\" to move deleted items to its Trash without asking each time, and to copy, move and rename files.")
             .setPositiveButton("Allow") { _, _ -> Perms.openAllFilesSettings(this) }
-            .setNegativeButton("Not now", null)
-            .show()
+            .setNegativeButton("Not now", null).show()
     }
 
-    // ---------------- settings (the ONLY user option) ----------------
+    // ---------------- sort + settings ----------------
+
+    private fun showSort() {
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(8), dp(8), 0) }
+        box.addView(choiceRow("Sort by", Sorter.names, prefs.sortBy) { prefs.sortBy = it; refresh() })
+        box.addView(choiceRow("Order", listOf("Descending (newest / largest / Z-A)", "Ascending"), if (prefs.sortAsc) 1 else 0) { prefs.sortAsc = it == 1; refresh() })
+        AlertDialog.Builder(this).setTitle("Sort").setView(box).setPositiveButton("Done", null).show()
+    }
 
     private fun showSettings() {
-        val b = AlertDialog.Builder(this)
-            .setTitle("Settings")
-            .setMultiChoiceItems(arrayOf("Ask before moving to Trash"), booleanArrayOf(prefs.askBeforeDelete)) { _, _, checked ->
-                prefs.askBeforeDelete = checked
-            }
-            .setPositiveButton("Done", null)
-        if (android.os.Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
-            b.setNeutralButton("Allow silent Trash") { _, _ -> Perms.openAllFilesSettings(this) }
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(8), dp(8), 0) }
+        box.addView(choiceRow("Open the app on", listOf("All", "Albums", "Favourites"), prefs.defaultTab) { prefs.defaultTab = it })
+        box.addView(CheckBox(this).apply {
+            text = "Ask before moving to Trash"; setTextColor(C.TEXT); isChecked = prefs.askBeforeDelete
+            setPadding(dp(8), dp(12), dp(8), dp(8))
+            setOnCheckedChangeListener { _, v -> prefs.askBeforeDelete = v }
+        })
+        val b = AlertDialog.Builder(this).setTitle("Settings").setView(box).setPositiveButton("Done", null)
+        if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
+            b.setNeutralButton("Allow all files access") { _, _ -> Perms.openAllFilesSettings(this) }
         }
         b.show()
     }
@@ -251,70 +408,81 @@ class MainActivity : AppCompatActivity() {
     // ---------------- grid ----------------
 
     private fun open(item: MediaItem) {
-        val list = visibleRows().filterIsInstance<MediaItem>()
+        val list = rows.filterIsInstance<MediaItem>()
         ViewerSession.items = list
         startActivity(Intent(this, ViewerActivity::class.java).putExtra("pos", list.indexOf(item)))
     }
 
-    private inner class Cell(
-        val frame: FrameLayout, val img: ImageView, val label: TextView, val check: TextView
-    ) : RecyclerView.ViewHolder(frame)
+    private fun toggle(item: MediaItem) {
+        if (!selected.remove(item.key)) selected.add(item.key)
+        refreshChrome(); adapter.notifyDataSetChanged()
+    }
+
+    private class Cell(val frame: FrameLayout, val img: ImageView, val label: TextView, val check: ImageView, val heart: ImageView, val header: TextView) : RecyclerView.ViewHolder(frame)
 
     private inner class CellAdapter : RecyclerView.Adapter<Cell>() {
-        private var data: List<Any> = emptyList()
-
-        fun rows(): List<Any> { data = visibleRows(); return data }
-
-        override fun getItemCount(): Int = rows().size
+        override fun getItemCount() = rows.size
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Cell {
             val ctx = this@MainActivity
-            val frame = FrameLayout(ctx).apply { setPadding(1, 1, 1, 1) }
-            val img = ImageView(ctx).apply { scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(C.BAR) }
-            val label = TextView(ctx).apply {
-                setTextColor(C.TEXT); textSize = 11f; setBackgroundColor(0x99000000.toInt()); setPadding(dp(4), dp(2), dp(4), dp(2))
+            val frame = FrameLayout(ctx).apply { setPadding(dp(1), dp(1), dp(1), dp(1)) }
+            val img = ImageView(ctx).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(C.BAR)
+                clipToOutline = true
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dpf(6f)) }
+                }
             }
-            val check = TextView(ctx).apply {
-                text = "\u2713"; setTextColor(C.BG); setBackgroundColor(C.ACCENT); gravity = Gravity.CENTER; textSize = 14f
-            }
+            val label = TextView(ctx).apply { setTextColor(C.TEXT); textSize = 11f; setBackgroundColor(0x99000000.toInt()); setPadding(dp(6), dp(2), dp(6), dp(2)) }
+            val check = ImageView(ctx).apply { setImageDrawable(IconDrawable(Ic.CHECK_CIRCLE, C.ACCENT)); setBackgroundColor(0xAA000000.toInt()) }
+            val heart = ImageView(ctx).apply { setImageDrawable(IconDrawable(Ic.HEART_FILL, C.DANGER)) }
+            val header = TextView(ctx).apply { setTextColor(C.TEXT); textSize = 14f; setPadding(dp(10), dp(14), dp(10), dp(6)) }
             frame.addView(img, FrameLayout.LayoutParams(MATCH, MATCH))
             frame.addView(label, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.START))
-            frame.addView(check, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.TOP or Gravity.END))
-            return Cell(frame, img, label, check)
+            frame.addView(heart, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.TOP or Gravity.START).apply { setMargins(dp(5), dp(5), 0, 0) })
+            frame.addView(check, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(4), dp(4), 0) })
+            frame.addView(header, FrameLayout.LayoutParams(MATCH, WRAP))
+            return Cell(frame, img, label, check, heart, header)
         }
 
         override fun onBindViewHolder(h: Cell, pos: Int) {
-            val row = rows()[pos]
+            val ctx = this@MainActivity
+            val row = rows[pos]
             val size = (if (recycler.width > 0) recycler.width else resources.displayMetrics.widthPixels) / grid.spanCount
+            if (row is String) {                                // date header
+                h.frame.layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
+                h.img.visibility = View.GONE; h.label.visibility = View.GONE; h.check.visibility = View.GONE; h.heart.visibility = View.GONE
+                h.header.visibility = View.VISIBLE; h.header.text = row
+                h.frame.setOnClickListener(null); h.frame.setOnLongClickListener(null)
+                return
+            }
             h.frame.layoutParams = RecyclerView.LayoutParams(MATCH, size)
+            h.header.visibility = View.GONE; h.img.visibility = View.VISIBLE
             when (row) {
                 is MediaItem -> {
                     val isSel = selected.contains(row.key)
-                    Thumbs.load(h.img, row.key) { ImageIO.thumb(this@MainActivity, row, size) }
+                    Thumbs.load(h.img, row.key) { ImageIO.thumb(ctx, row, size) }
                     h.label.visibility = if (row.isVideo) View.VISIBLE else View.GONE
                     h.label.text = "\u25B6 " + formatTime(row.durationMs)
                     h.check.visibility = if (isSel) View.VISIBLE else View.GONE
-                    h.img.alpha = if (isSel) 0.6f else 1f
-                    h.frame.setOnClickListener {
-                        if (selected.isNotEmpty()) toggle(row) else open(row)
-                    }
+                    h.heart.visibility = if (Favs.isFav(ctx, row)) View.VISIBLE else View.GONE
+                    h.img.alpha = if (isSel) 0.55f else 1f
+                    h.frame.setOnClickListener { if (selected.isNotEmpty()) toggle(row) else open(row) }
                     h.frame.setOnLongClickListener { toggle(row); true }
                 }
                 is Bucket -> {
-                    Thumbs.load(h.img, row.cover.key) { ImageIO.thumb(this@MainActivity, row.cover, size) }
+                    val cover = row.cover
+                    if (cover != null) Thumbs.load(h.img, cover.key) { ImageIO.thumb(ctx, cover, size) }
+                    else { h.img.tag = null; h.img.setImageDrawable(IconDrawable(Ic.FOLDER, C.SUB)); h.img.scaleType = ImageView.ScaleType.CENTER }
+                    if (cover != null) h.img.scaleType = ImageView.ScaleType.CENTER_CROP
                     h.label.visibility = View.VISIBLE
                     h.label.text = "${row.name}  \u00B7  ${row.count}"
-                    h.check.visibility = View.GONE
+                    h.check.visibility = View.GONE; h.heart.visibility = View.GONE
                     h.img.alpha = 1f
-                    h.frame.setOnClickListener { openBucket = row.id; refresh() }
+                    h.frame.setOnClickListener { openBucket = row; refresh() }
                     h.frame.setOnLongClickListener(null)
                 }
             }
         }
-    }
-
-    private fun toggle(item: MediaItem) {
-        if (!selected.remove(item.key)) selected.add(item.key)
-        refreshUi()
     }
 }
