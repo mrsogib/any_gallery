@@ -40,4 +40,37 @@ class Prefs(ctx: Context) {
     var favourites: Set<String>
         get() = HashSet(sp.getStringSet("favourites", emptySet()) ?: emptySet())
         set(v) { sp.edit().putStringSet("favourites", HashSet(v)).apply() }
+
+    // ---- sort for ONE folder only (owner request: sort scope = this folder or the whole app) ----
+
+    /** Stored as by*2 + (1 if ascending). Returns null when the folder has no sort of its own. */
+    fun folderSort(folderKey: String): Pair<Int, Boolean>? {
+        val v = sp.getInt("fsort_$folderKey", -1)
+        return if (v < 0) null else Pair(v / 2, v % 2 == 1)
+    }
+
+    fun setFolderSort(folderKey: String, by: Int, asc: Boolean) {
+        sp.edit().putInt("fsort_$folderKey", by * 2 + if (asc) 1 else 0).apply()
+    }
+
+    fun clearFolderSort(folderKey: String) { sp.edit().remove("fsort_$folderKey").apply() }
+
+    /** Choosing "Whole app" removes every folder's own sort, so the app really sorts the same everywhere. */
+    fun clearAllFolderSorts() {
+        val e = sp.edit()
+        sp.all.keys.filter { it.startsWith("fsort_") }.forEach { e.remove(it) }
+        e.apply()
+    }
+
+    // ---- sort of the album list itself (owner rule: files new to old, folders by name) ----
+
+    /** 0 date, 1 name, 2 size (item count). Default = name. */
+    var albumSortBy: Int
+        get() = sp.getInt("album_sort_by", 1)
+        set(v) { sp.edit().putInt("album_sort_by", v).apply() }
+
+    /** Default = A to Z. */
+    var albumSortAsc: Boolean
+        get() = sp.getBoolean("album_sort_asc", true)
+        set(v) { sp.edit().putBoolean("album_sort_asc", v).apply() }
 }

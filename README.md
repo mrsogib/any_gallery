@@ -20,7 +20,7 @@ If the owner gives a new instruction, add it to this list and to the contributio
    - The **4 corners** can be placed anywhere. The output image becomes a rectangle of suitable size.
    - The **4 sides** can be grabbed and dragged.
    - If the free crop gives a weird (stretched) rectangle, a **height reducing** control fixes the aspect ratio, with a similar **width control**.
-   - Crop also has **preset ratios** (Original, 1:1, 4:3, 3:2, 16:9, 5:4 + portrait swap), not only free crop.
+   - Crop also has **preset ratios** (Original, 1:1, 4:3, 3:2, 16:9, 5:4 + portrait swap) and a **Custom** ratio the user types (W : H, decimals allowed), not only free crop.
 6. **Video trimmer:** the user selects a part and either **keeps** it or **discards** it. Nothing more. Cuts must be **exact** (millisecond), not snapped to keyframes.
 7. **Delete = Trash:**
    - Deleting moves the item to Trash **without asking by default**, for files **up to 3 GB**.
@@ -28,13 +28,14 @@ If the owner gives a new instruction, add it to this list and to the contributio
    - **Never delete for good at once.** The only exception the owner approved: files **over 3 GB** cannot go to Trash, so they are deleted permanently (always after a confirmation).
 8. **Trash auto-delete:** only items **older than 45 days**, each by its own age. Never "everything every 45 days".
 9. **Inspiration:** Goodwy's Right Gallery, **but** do not hand many options to the user. Ask the owner what to hand over and what to keep as a default.
-10. **Owner-approved user options (the ONLY ones):** Ask before moving to Trash; Open the app on (All / Albums / Favourites); Sort (by date, name, size; ascending or descending).
+10. **Owner-approved user options (the ONLY ones):** Ask before moving to Trash; Open the app on (All / Albums / Favourites); Sort (by date, name, size; ascending or descending) with a **scope** choice: this folder only, or the whole app.
 11. **Layout rules from the owner:** Trash is hidden in the top dropdown menu (not on the main screen). Icons, not text, for actions on the photo and video views. The **Delete button is at the TOP** of the screen (so it is not hit by accident). Video player: swipe gestures for brightness and volume, selectable playback speed.
 12. **Normal gallery features** are wanted: select, copy, move, delete, create folders, favourites, rename, details, share, search, slideshow, and so on.
 13. **All files access** is fine on the owner's phone (used for silent Trash, copy, move, rename).
-14. **Repository zip:** the app code is at the top level of the zip (no extra folder around it).
-15. **README + comments:** this README keeps the owner's rules strictly. Code blocks carry comments explaining **why** and **what** they do.
-16. **Future developers:** add your contribution to the log in section 2, keep this section, and update it when more things come up. The owner will keep giving recommendations.
+14. **Naming:** underscores in our own names (`any_gallery`, `any_goal`), not hyphens. Names that Android, Gradle or GitHub fix with a hyphen stay as they are.
+15. **Repository zip:** the app code is at the top level of the zip (no extra folder around it).
+16. **README + comments:** this README keeps the owner's rules strictly. Code blocks carry comments explaining **why** and **what** they do.
+17. **Future developers:** add your contribution to the log in section 2, keep this section, and update it when more things come up. The owner will keep giving recommendations.
 
 ---
 
@@ -54,6 +55,9 @@ Please do all of these:
 |------|-----|--------------|-----|
 | 2026-12-19 | First version (Claude chat) | Gallery grid + albums, viewer, editor (4-corner crop, rotate, tune, filters), video trimmer, Trash (45 days per item) | Owner's first request |
 | 2026-12-19 | Second version (Claude chat) | 29 editor tools (all Snapseed tools except Head Pose), Intensity sliders, ratio crop, Doodle, Undo/Redo on disk, Save / Replace / PNG; exact video cut (Media3); permanent delete over 3 GB; home redesign (icons, bottom tabs, date headers, sort, favourites, search, default tab, copy/move/new folder/rename/details, slideshow, set as); gesture video player with speed; Trash multi-restore | Owner's second and third requests |
+| 2026-12-20 | Claude chat | Names use underscores: zip `any_gallery.zip`, Gradle project `any_gallery`, APK artifact `any_gallery_debug_apk` | Owner's naming rule (underscore, not hyphen). Hyphens that Android/Gradle/GitHub require stay (for example `mipmap-hdpi`, `app-debug.apk`, `runs-on`) |
+| 2026-12-20 | Claude chat | Editor tools grouped into 5 sections (Adjust, Crop, Filters, Doodle, Effects) with two strips (sections, then tools of the open section); Crop gets a Custom W : H ratio input; sort scope option (this folder only / whole app, "Use app sort" to drop a folder's own sort); keyboard inset added to `applyInsets` and `adjustResize` for the editor | Owner's request: blunt edit panel, custom crop ratio, sort for current folder vs whole app |
+| 2026-12-20 | Claude chat | Default sort: files in every folder new to old; the list of folders (Albums tab) has its own sort, default by name A-Z, set from the Sort dialog while on Albums | Owner's rule: files new to old, folders by name |
 |  |  |  |  |
 
 ---
@@ -62,7 +66,7 @@ Please do all of these:
 
 | Topic | Files |
 |-------|-------|
-| Home screen, tabs, selection, sort, settings | `MainActivity.kt`, `Sorter.kt`, `Prefs.kt`, `Favs.kt` |
+| Home screen, tabs, selection, sort (folder / whole app scope), settings | `MainActivity.kt`, `Sorter.kt`, `Prefs.kt`, `Favs.kt` |
 | Copy / move / rename / folders | `FileOps.kt`, `Dialogs.kt` |
 | Photo viewer (icons, delete at top) | `ViewerActivity.kt`, `ZoomImageView.kt` |
 | Video player (gestures, speed) | `VideoActivity.kt` |
@@ -72,11 +76,14 @@ Please do all of these:
 | Video trimmer | `TrimActivity.kt`, `ExactTrimmer.kt` (exact), `VideoTrimmer.kt` (fast fallback), `RangeBar.kt` |
 | Icons, shared UI | `Icons.kt`, `Ui.kt` |
 
+### Editor sections
+`Tools.groups()` in `ToolList.kt` lists the sections: Adjust, Crop, Filters, Doodle (Doodle, Text, Brush, Healing), Effects. A tool belongs to exactly one section.
+
 ### Adding an editor tool
 1. Simple sliders + choices + one effect: add a `SimpleTool(...)` in `ToolList.kt` and an effect function in `Fx.kt`
    (slider order must match the `v(i)` numbers used in the function). Set `intensity = true` to get an Intensity slider.
 2. Needs finger input or special controls: write a `Tool` subclass (see `SpecialTools.kt`).
-3. Add it to `Tools.all()`.
+3. Add it to the right section in `Tools.groups()` (`Tools.all()` is built from it).
 
 ### Editor tool list (29)
 Looks, Tune (brightness, contrast, saturation, ambiance, highlights, shadows, warmth), Details (structure, sharpening), Curves (RGB + 3 colours),

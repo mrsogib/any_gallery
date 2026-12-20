@@ -49,7 +49,9 @@ class EditorActivity : AppCompatActivity(), EditorHost {
     private lateinit var uri: Uri
     private var mime = "image/jpeg"
     private var path: String? = null
-    private val tools = Tools.all()
+    private val groups = Tools.groups()          // sections of the tool strip: Adjust, Crop, Filters, Doodle, Effects
+    private val tools = groups.flatMap { it.tools }
+    private val lastInGroup = HashMap<Int, Tool>()   // remembers the last tool used in each section
     private lateinit var current: Tool
     private var working: Bitmap? = null
     private var previewBmp: Bitmap? = null
@@ -62,7 +64,8 @@ class EditorActivity : AppCompatActivity(), EditorHost {
     private lateinit var redoIcon: ImageView
     private lateinit var panelBox: FrameLayout
     private lateinit var toolTitle: TextView
-    private lateinit var strip: LinearLayout
+    private lateinit var strip: LinearLayout        // tools of the open section
+    private lateinit var groupStrip: LinearLayout   // the sections themselves
 
     private var pickCb: ((Bitmap?) -> Unit)? = null
     private val picker = registerForActivityResult(ActivityResultContracts.GetContent()) { u ->
@@ -113,8 +116,12 @@ class EditorActivity : AppCompatActivity(), EditorHost {
         panelBox = FrameLayout(this).apply { setBackgroundColor(C.BAR) }
         root.addView(panelBox, LinearLayout.LayoutParams(MATCH, dp(230)))
 
+        // two rows: sections on top (big), the tools of the open section below
         strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        groupStrip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; setBackgroundColor(C.BG); addView(strip) },
+            LinearLayout.LayoutParams(MATCH, WRAP))
+        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; setBackgroundColor(C.BAR); addView(groupStrip) },
             LinearLayout.LayoutParams(MATCH, WRAP))
 
         setContentView(root)
@@ -212,9 +219,18 @@ class EditorActivity : AppCompatActivity(), EditorHost {
         canvas.toolOverlay = { c: Canvas, d: RectF -> t.overlay(c, d) }
         t.onEnter(this)
         rebuildPanel()
-        // tool strip
+        // section row + tool row
+        val gi = groups.indexOfFirst { it.tools.contains(t) }
+        lastInGroup[gi] = t
+        groupStrip.removeAllViews()
+        groups.forEachIndexed { i, g ->
+            val tab = chip(g.name, i == gi) { if (i != gi) selectTool(lastInGroup[i] ?: g.tools[0]) }
+            tab.textSize = 15f
+            tab.setBackgroundColor(if (i == gi) C.ACCENT else C.BAR)
+            groupStrip.addView(tab, LinearLayout.LayoutParams(WRAP, WRAP).apply { setMargins(dp(3), dp(6), dp(3), dp(6)) })
+        }
         strip.removeAllViews()
-        for (x in tools) {
+        for (x in groups[gi].tools) {
             val tab = chip(x.name, x === t) { selectTool(x) }
             if (x !== t) tab.setBackgroundColor(C.BG)
             strip.addView(tab, LinearLayout.LayoutParams(WRAP, WRAP).apply { setMargins(dp(3), dp(6), dp(3), dp(6)) })

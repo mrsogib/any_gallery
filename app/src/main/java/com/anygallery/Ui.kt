@@ -49,7 +49,7 @@ fun Context.toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).sh
  */
 fun applyInsets(root: View) {
     ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
-        val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())   // ime = keyboard, so typed boxes (custom crop ratio) are never hidden
         v.setPadding(b.left, b.top, b.right, b.bottom)
         WindowInsetsCompat.CONSUMED
     }

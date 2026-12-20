@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.*
 import android.view.MotionEvent
 import android.view.View
+import android.text.InputType
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -160,13 +163,16 @@ class CurvesTool : Tool("Curves") {
 // ====================================================================== CROP (free + ratios)
 
 /**
- * Crop. "Free" = 4 corners anywhere + 4 draggable sides (owner rule) with Width/Height % to fix aspect.
+ * Crop. "Custom" = the user types any ratio (W : H). "Free" = 4 corners anywhere + 4 draggable sides (owner rule) with Width/Height % to fix aspect.
  * Preset ratios (1:1, 4:3 ...) = a normal rectangle with that shape: drag corners to resize, drag inside to move.
  */
 class CropTool : Tool("Crop") {
     override val isCrop get() = true
-    private val names = listOf("Free", "Original", "1:1", "4:3", "3:2", "16:9", "5:4")
-    private val vals = listOf<Float?>(null, -1f, 1f, 4f / 3f, 3f / 2f, 16f / 9f, 5f / 4f)
+    // "Custom" (value -2) = the user types any ratio, for example 7 : 5 or 2.35 : 1 (owner request).
+    private val names = listOf("Free", "Original", "1:1", "4:3", "3:2", "16:9", "5:4", "Custom")
+    private val vals = listOf<Float?>(null, -1f, 1f, 4f / 3f, 3f / 2f, 16f / 9f, 5f / 4f, -2f)
+    private var customW = 4f          // the typed width part of the custom ratio
+    private var customH = 5f          // the typed height part
     private var idx = 0
     private var portrait = false
     private var wPct = 100
@@ -177,9 +183,13 @@ class CropTool : Tool("Crop") {
     private fun ratio(host: EditorHost): Float? {
         val v = vals[idx] ?: return null
         val b = host.previewBase() ?: return null
-        var r = if (v < 0f) b.width.toFloat() / b.height else v
-        if (portrait && v > 0f) r = 1f / r
-        return r
+        var r = when {
+            v == -1f -> b.width.toFloat() / b.height          // Original
+            v == -2f -> customW / customH                      // Custom (typed)
+            else -> v
+        }
+        if (portrait && v != -1f) r = 1f / r                   // swap works for presets and custom
+        return r.coerceIn(0.05f, 20f)                          // keeps the crop box sane
     }
 
     override fun onEnter(host: EditorHost) { host.canvas.setRatio(ratio(host)) ; host.canvas.onQuadChanged = { refresh(host) } }
@@ -206,6 +216,7 @@ class CropTool : Tool("Crop") {
             right.addView(ctx.slider("Width %  (reduce)", 20, 100, wPct) { wPct = it; refresh(host) })
             right.addView(ctx.slider("Height %  (reduce)", 20, 100, hPct) { hPct = it; refresh(host) })
         } else {
+            if (vals[idx] == -2f) right.addView(customInput(host))
             right.addView(ctx.chip("Swap portrait / landscape", false) {
                 portrait = !portrait; host.canvas.setRatio(ratio(host)); refresh(host)
             }.also { it.setBackgroundColor(C.BG) })
@@ -216,6 +227,32 @@ class CropTool : Tool("Crop") {
             .also { it.setBackgroundColor(C.BG) })
         refresh(host)
         return scroll(box, ctx)
+    }
+
+    /** Two number boxes "W : H" plus a Set button. Decimals are allowed (2.35 : 1). */
+    private fun customInput(host: EditorHost): View {
+        val ctx = host.activity
+        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; setPadding(ctx.dp(16), 0, 0, 0) }
+        fun box(v: Float) = EditText(ctx).apply {
+            setText(if (v == v.toInt().toFloat()) v.toInt().toString() else v.toString())
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setTextColor(C.TEXT); textSize = 14f; setSingleLine(); gravity = android.view.Gravity.CENTER
+            imeOptions = EditorInfo.IME_ACTION_DONE
+        }
+        val w = box(customW); val h = box(customH)
+        // Reads both boxes; ignores empty / zero / bad numbers so the crop box never breaks.
+        fun set() {
+            val a = w.text.toString().toFloatOrNull(); val b = h.text.toString().toFloatOrNull()
+            if (a == null || b == null || a <= 0f || b <= 0f) { ctx.toast("Type two numbers bigger than 0, for example 7 and 5."); return }
+            customW = a; customH = b
+            host.canvas.setRatio(ratio(host)); refresh(host)
+        }
+        h.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_DONE) { set(); true } else false }
+        row.addView(w, LinearLayout.LayoutParams(ctx.dp(64), WRAP))
+        row.addView(TextView(ctx).apply { text = ":"; setTextColor(C.TEXT); textSize = 16f; setPadding(ctx.dp(6), 0, ctx.dp(6), 0) })
+        row.addView(h, LinearLayout.LayoutParams(ctx.dp(64), WRAP))
+        row.addView(ctx.chip("Set", true) { set() }, LinearLayout.LayoutParams(WRAP, WRAP).apply { setMargins(ctx.dp(10), 0, 0, 0) })
+        return row
     }
 
     /** Updates the "Output: W x H" text and the little result preview. */

@@ -250,6 +250,15 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- data ----------------
 
+    /** Key of the open folder for its own sort (path if known, else the folder id). */
+    private fun folderKey(b: Bucket) = b.dir ?: "id${b.id}"
+
+    /** The sort in force now: the open folder's own sort if it has one, else the whole-app sort. */
+    private fun effectiveSort(): Pair<Int, Boolean> {
+        val f = openBucket
+        return (if (f != null) prefs.folderSort(folderKey(f)) else null) ?: Pair(prefs.sortBy, prefs.sortAsc)
+    }
+
     private fun selectedItems(): List<MediaItem> = all.filter { selected.contains(it.key) }
 
     private fun selectAll() {
@@ -283,16 +292,17 @@ class MainActivity : AppCompatActivity() {
         val folder = openBucket
         val out = ArrayList<Any>()
         if (folder == null && tab == 1) {
-            val b = Sorter.buckets(MediaRepository.buckets(all, prefs.customFolders), prefs.sortBy, prefs.sortAsc)
+            val b = Sorter.buckets(MediaRepository.buckets(all, prefs.customFolders), prefs.albumSortBy, prefs.albumSortAsc)
             out.addAll(b.filter { q.isEmpty() || it.name.lowercase().contains(q) })
         } else {
             var items = all.filter { matches(it) }
             if (folder != null) items = items.filter { it.dir == folder.dir && (folder.dir != null || it.bucketId == folder.id) }
             if (folder == null && tab == 2) items = items.filter { Favs.isFav(this, it) }
-            val sorted = Sorter.items(items, prefs.sortBy, prefs.sortAsc)
+            val (by, asc) = effectiveSort()
+            val sorted = Sorter.items(items, by, asc)
             var last = ""
             for (i in sorted) {
-                if (prefs.sortBy == 0) {                       // date headers only when sorting by date
+                if (by == 0) {                       // date headers only when sorting by date
                     val label = dayLabel(i.dateMs)
                     if (label != last) { out.add(label); last = label }
                 }
@@ -383,11 +393,47 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------- sort + settings ----------------
 
-    private fun showSort() {
+    /**
+     * Sort dialog. Inside an open folder the user first picks WHERE the sort applies:
+     *  0 = this folder only (kept for that folder), 1 = whole app (also clears every folder's own sort).
+     * At the top level (All / Albums / Favourites) only the whole-app sort exists.
+     * [scope] is passed again when the user switches it, so the rows show that scope's current values.
+     */
+    private fun showSort(scope: Int = if (openBucket != null) 0 else 1) {
+        val folder = openBucket
+        val albums = folder == null && tab == 1          // the list of folders itself has its own sort (default: by name)
+        val own = if (folder != null) prefs.folderSort(folderKey(folder)) else null
+        val shown = when {
+            albums -> Pair(prefs.albumSortBy, prefs.albumSortAsc)
+            scope == 0 && folder != null -> own ?: Pair(prefs.sortBy, prefs.sortAsc)
+            else -> Pair(prefs.sortBy, prefs.sortAsc)
+        }
+        var by = shown.first
+        var asc = shown.second
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(8), dp(8), 0) }
-        box.addView(choiceRow("Sort by", Sorter.names, prefs.sortBy) { prefs.sortBy = it; refresh() })
-        box.addView(choiceRow("Order", listOf("Descending (newest / largest / Z-A)", "Ascending"), if (prefs.sortAsc) 1 else 0) { prefs.sortAsc = it == 1; refresh() })
-        AlertDialog.Builder(this).setTitle("Sort").setView(box).setPositiveButton("Done", null).show()
+        lateinit var dlg: AlertDialog
+        if (folder != null) {
+            box.addView(choiceRow("Apply to", listOf("This folder only", "Whole app"), scope) { dlg.dismiss(); showSort(it) })
+            box.addView(TextView(this).apply {
+                text = if (scope == 0) (if (own != null) "This folder has its own sort." else "This folder follows the app sort until you pick one here.")
+                       else "Whole app: all folders, All and Favourites use this sort."
+                setTextColor(C.SUB); textSize = 11f; setPadding(dp(16), dp(2), dp(16), dp(4))
+            })
+        }
+        // Saves the choice into the chosen scope.
+        fun save() {
+            if (albums) { prefs.albumSortBy = by; prefs.albumSortAsc = asc }
+            else if (scope == 0 && folder != null) prefs.setFolderSort(folderKey(folder), by, asc)
+            else { prefs.sortBy = by; prefs.sortAsc = asc; prefs.clearAllFolderSorts() }
+            refresh()
+        }
+        box.addView(choiceRow("Sort by", Sorter.names, by) { by = it; save() })
+        box.addView(choiceRow("Order", listOf("Descending (newest / largest / Z-A)", "Ascending (A-Z)"), if (asc) 1 else 0) { asc = it == 1; save() })
+        val b = AlertDialog.Builder(this).setTitle(if (albums) "Sort folders" else "Sort").setView(box).setPositiveButton("Done", null)
+        if (scope == 0 && own != null && folder != null) {
+            b.setNeutralButton("Use app sort") { _, _ -> prefs.clearFolderSort(folderKey(folder)); refresh() }
+        }
+        dlg = b.show()
     }
 
     private fun showSettings() {

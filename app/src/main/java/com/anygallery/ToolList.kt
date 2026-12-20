@@ -14,14 +14,23 @@ object Tools {
 
     private fun s(label: String, min: Int, max: Int, def: Int) = Slider(label, min, max, def)
 
-    fun all(): List<Tool> = listOf(
-        looks(), tune(), details(), CurvesTool(), whiteBalance(),
-        CropTool(), RotateTool(), perspective(), expand(),
-        SelectiveTool(), BrushTool(false), BrushTool(true), DoodleTool(),
-        vignette(), TextTool(), frames(), lensBlur(), glow(), tonal(),
-        hdr(), drama(), grunge(), grain(), vintage(), retrolux(), noir(), bw(), face(),
-        doubleExposure()
+    /** A section of the tool strip: a name and the tools inside it (owner request: group the blunt tool list). */
+    class ToolGroup(val name: String, val tools: List<Tool>)
+
+    /**
+     * The editor's sections, in the order shown. Each tool instance exists once, here.
+     * To add a tool: put it into the section where it belongs (or make a new ToolGroup).
+     */
+    fun groups(): List<ToolGroup> = listOf(
+        ToolGroup("Adjust", listOf(tune(), details(), CurvesTool(), whiteBalance(), SelectiveTool())),
+        ToolGroup("Crop", listOf(CropTool(), RotateTool(), perspective(), expand())),
+        ToolGroup("Filters", listOf(looks(), vintage(), retrolux(), noir(), bw(), grain(), grunge(), drama(), hdr(), tonal())),
+        ToolGroup("Doodle", listOf(DoodleTool(), TextTool(), BrushTool(false), BrushTool(true))),
+        ToolGroup("Effects", listOf(vignette(), lensBlur(), glow(), frames(), face(), doubleExposure()))
     )
+
+    /** Flat list of every tool (kept for code that does not care about sections). */
+    fun all(): List<Tool> = groups().flatMap { it.tools }
 
     private fun looks() = SimpleTool("Looks", listOf(s("Intensity", 0, 100, 100)),
         listOf(Group("Look", Fx.lookNames)), fx = Fx::looks)
