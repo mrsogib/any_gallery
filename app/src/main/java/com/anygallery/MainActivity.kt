@@ -123,7 +123,7 @@ class MainActivity : AppCompatActivity() {
     /** Re-reads the options that change the grid (columns, spacing, chips, fast scroll). */
     private fun applyOptions() {
         grid.spanCount = spanCount()
-        fastScroller.enabled = prefs.fastScroll
+        fastScroller.barOn = prefs.fastScroll
         refreshChrome()
         adapter.notifyDataSetChanged()
     }
@@ -199,7 +199,7 @@ class MainActivity : AppCompatActivity() {
         })
         body.addView(recycler, FrameLayout.LayoutParams(MATCH, MATCH))
         fastScroller = FastScroller(this, recycler) { scrollLabel(it) }
-        fastScroller.enabled = prefs.fastScroll
+        fastScroller.barOn = prefs.fastScroll
         body.addView(fastScroller, FrameLayout.LayoutParams(MATCH, MATCH))
         emptyBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; visibility = View.GONE }
         emptyText = TextView(this).apply { setTextColor(C.SUB); gravity = Gravity.CENTER; setPadding(dp(24), dp(8), dp(24), dp(8)) }

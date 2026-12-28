@@ -66,6 +66,7 @@ Please do all of these:
 | 2026-12-28 | Claude chat | **Options batch:** Settings screen; theme dark / AMOLED / light + accent; pinch columns; drag-select; filter chips (All, Photos, Videos, Screenshots, Favourites); fast scroll with date bubble; pinned folders (long-press a folder); viewer swipe up = details, swipe down = close; trash order + red days-left badge; Auto enhance tool; editor options (panel height, More chip, one slider at a time, hide rows while dragging); video: hold to fast-forward, pinch zoom, skip seconds | Owner: "put everything you suggest, with options to play around" |
 | 2026-12-28 | Claude chat | Crop box now starts at the picture's very edges (free and ratio); grid spacing: photos 4 dp gap, folders 12 dp gap with rounder corners, rounded badge | Owner: box was inset, no breathing room in the grid |
 | 2026-12-28 | Claude chat | Android version check: lint block in `app/build.gradle.kts`, two workflow steps, rule 19, comment at `minSdk`; API guards in `WallpaperPickActivity.kt` (would crash on Android 6) and `MediaRepository.kt` (precaution) | Owner: same check as Any Board |
+| 2026-12-28 | Claude chat | Build fix (FastScroller); safe "Replace original"; Trash list protected on errors; no crash on failed media read or leaving the editor early; video resumes; one shared copy/move | Owner: reduce redundancy, fix error handling and bugs |
 |  |  |  |  |
 
 ---

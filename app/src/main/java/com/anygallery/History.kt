@@ -35,7 +35,7 @@ class History(private val dir: File, private val maxSteps: Int = 12) {
                 b.getPixels(ints, 0, b.width, 0, y, b.width, n)
                 val buf = ByteBuffer.allocate(b.width * n * 4)
                 buf.asIntBuffer().put(ints, 0, b.width * n)
-                ch.write(buf)
+                while (buf.hasRemaining()) ch.write(buf)   // one write may store only a part
                 y += n
             }
         }

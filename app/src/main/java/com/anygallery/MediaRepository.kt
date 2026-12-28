@@ -56,7 +56,9 @@ object MediaRepository {
             MediaStore.MediaColumns.DATA,
             extra
         )
-        ctx.contentResolver.query(base, projection, null, null, null)?.use { c ->
+        // What: a failed read gives an empty / partial list. How: try around the query.
+        // Why: callers run on background threads, where an exception closes the app.
+        try { ctx.contentResolver.query(base, projection, null, null, null)?.use { c ->
             val iId = c.getColumnIndexOrThrow(projection[0])
             val iName = c.getColumnIndexOrThrow(projection[1])
             val iMime = c.getColumnIndexOrThrow(projection[2])
@@ -89,6 +91,6 @@ object MediaRepository {
                     )
                 )
             }
-        }
+        } } catch (e: Exception) { android.util.Log.w("AnyGallery", "Could not read media", e) }
     }
 }

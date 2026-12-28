@@ -51,6 +51,7 @@ class VideoActivity : AppCompatActivity() {
 
     private var player: MediaPlayer? = null
     private var speed = 1f
+    private var resumeAt = 0                     // where to continue after leaving the screen
     private var controlsVisible = true
     private val handler = Handler(Looper.getMainLooper())
     private lateinit var audio: AudioManager
@@ -89,8 +90,9 @@ class VideoActivity : AppCompatActivity() {
         root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
         video = VideoView(this)
         root.addView(video, FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER))      // CENTER keeps the video's own shape
+        resumeAt = savedInstanceState?.getInt("pos") ?: 0
         video.setVideoURI(uri)
-        video.setOnPreparedListener { mp -> player = mp; video.start(); applySpeed(); updatePlayIcon() }
+        video.setOnPreparedListener { mp -> player = mp; if (resumeAt > 0) video.seekTo(resumeAt); video.start(); applySpeed(); updatePlayIcon() }
         video.setOnCompletionListener { updatePlayIcon(); setControls(true) }
         video.setOnErrorListener { _, _, _ -> toast("This video cannot be played."); true }
 
@@ -283,7 +285,13 @@ class VideoActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        if (::video.isInitialized) { video.pause(); updatePlayIcon() }
+        // What: remember the position. Why: the video started again from 0 after Trim or another app.
+        if (::video.isInitialized) { if (player != null) resumeAt = video.currentPosition; video.pause(); updatePlayIcon() }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("pos", resumeAt)
     }
 
     override fun onDestroy() {

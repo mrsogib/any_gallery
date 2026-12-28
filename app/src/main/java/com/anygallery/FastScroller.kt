@@ -17,8 +17,11 @@ import androidx.recyclerview.widget.RecyclerView
  */
 class FastScroller(ctx: Context, private val rv: RecyclerView, private val labelFor: (Int) -> String) : FrameLayout(ctx) {
 
-    /** Switched by Settings > Fast scroll bar. */
-    var enabled = true
+    /**
+     * What: on/off switch (Settings > Fast scroll bar). How: named barOn, not "enabled".
+     * Why: View already has setEnabled(), so a property called "enabled" does not compile.
+     */
+    var barOn = true
         set(v) { field = v; if (!v) { thumb.alpha = 0f; bubble.visibility = GONE } }
 
     private val thumb = View(ctx)
@@ -43,7 +46,7 @@ class FastScroller(ctx: Context, private val rv: RecyclerView, private val label
 
     /** Puts the handle where the grid currently is. */
     private fun place() {
-        if (!enabled) return
+        if (!barOn) return
         val range = rv.computeVerticalScrollRange()
         val extent = rv.computeVerticalScrollExtent()
         val room = range - extent
@@ -53,7 +56,7 @@ class FastScroller(ctx: Context, private val rv: RecyclerView, private val label
     }
 
     private fun flash() {
-        if (!enabled) return
+        if (!barOn) return
         removeCallbacks(hideTask)
         if (rv.computeVerticalScrollRange() - rv.computeVerticalScrollExtent() < rv.computeVerticalScrollExtent()) return
         thumb.animate().cancel(); thumb.alpha = 1f
@@ -61,7 +64,7 @@ class FastScroller(ctx: Context, private val rv: RecyclerView, private val label
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        if (!enabled) return false
+        if (!barOn) return false
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val onHandle = thumb.alpha > 0.1f && e.x > width - context.dp(44) &&

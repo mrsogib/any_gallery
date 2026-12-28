@@ -25,12 +25,19 @@ object FileOps {
         MediaScannerConnection.scanFile(ctx, arrayOf(path), null, null)
     }
 
-    private fun moveFile(src: File, dst: File): Boolean {
+    /** What: copy that leaves no half file. How: delete [dst] on any error. Why: one shared, safe copy for the app. */
+    private fun copyFile(src: File, dst: File): Boolean = try {
+        src.inputStream().use { i -> dst.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
+        if (dst.length() == src.length()) true else { dst.delete(); false }
+    } catch (e: Exception) { dst.delete(); false }
+
+    /** Fast rename, else copy then delete (SD card). Also used by TrashManager. */
+    fun moveFile(src: File, dst: File): Boolean {
         if (src.renameTo(dst)) return true
-        return try {
-            src.inputStream().use { i -> dst.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
-            if (dst.length() == src.length() && src.delete()) true else { dst.delete(); false }
-        } catch (e: Exception) { dst.delete(); false }
+        if (!copyFile(src, dst)) return false
+        if (src.delete()) return true
+        dst.delete()
+        return false
     }
 
     /** Copies or moves items into [destDir]. Returns how many worked. */
@@ -42,9 +49,7 @@ object FileOps {
             val src = File(path)
             if (!src.exists() || src.parentFile?.absolutePath == destDir.absolutePath) continue
             val dst = uniqueFile(destDir, item.name)
-            val ok = if (move) moveFile(src, dst) else try {
-                src.inputStream().use { i -> dst.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }; true
-            } catch (e: Exception) { dst.delete(); false }
+            val ok = if (move) moveFile(src, dst) else copyFile(src, dst)
             if (!ok) continue
             done++
             scan(ctx, dst.absolutePath)

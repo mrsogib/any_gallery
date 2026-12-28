@@ -48,8 +48,9 @@ object MediaSaver {
             // Android 6-9: write the file ourselves, then tell MediaStore about it.
             val dir = File(Environment.getExternalStoragePublicDirectory(rootDir), "AnyGallery")
             if (!dir.exists() && !dir.mkdirs()) throw IOException("Could not create folder")
-            val file = File(dir, displayName)
-            FileOutputStream(file).use { write(it) }
+            val file = FileOps.uniqueFile(dir, displayName)   // never overwrite an earlier save
+            try { FileOutputStream(file).use { write(it) } }
+            catch (e: Exception) { file.delete(); throw e }   // do not leave a broken half file
             MediaScannerConnection.scanFile(ctx, arrayOf(file.absolutePath), arrayOf(mime), null)
             return Uri.fromFile(file)
         }

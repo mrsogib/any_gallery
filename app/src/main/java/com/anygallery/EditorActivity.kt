@@ -146,7 +146,8 @@ class EditorActivity : AppCompatActivity(), EditorHost {
 
         Thread {
             val bmp = try { ImageIO.decodeForEdit(applicationContext, uri, MAX_EDIT_SIDE) } catch (t: Throwable) { null }
-            runOnUiThread { if (bmp == null) { toast("Could not open this image."); finish() } else setWorking(bmp) }
+            runOnUiThread { if (isDestroyed) return@runOnUiThread   // user already left: avoids a crash
+                if (bmp == null) { toast("Could not open this image."); finish() } else setWorking(bmp) }
         }.start()
     }
 
@@ -331,16 +332,26 @@ class EditorActivity : AppCompatActivity(), EditorHost {
         Thread {
             try {
                 val fmt = if (png) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG
+                // What: fails loudly if the picture cannot be encoded. Why: it was reported as saved.
+                fun encode(os: java.io.OutputStream) { if (!src.compress(fmt, 95, os)) throw java.io.IOException("Could not write the picture") }
                 if (replace) {
+                    // What: the original survives a failed save. How: write a temporary file first,
+                    // then swap it in. Why: writing straight over the photo destroyed it on errors.
                     val p = path
-                    val os = if (p != null && File(p).canWrite()) FileOutputStream(p)
-                    else contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("Cannot write the original")
-                    os.use { src.compress(fmt, 95, it) }
+                    val direct = p != null && File(p).canWrite() && File(p).parentFile?.canWrite() == true
+                    val tmp = if (direct) File(File(p!!).parentFile, ".ag_save.tmp") else File(cacheDir, "save.tmp")
+                    try {
+                        FileOutputStream(tmp).use { encode(it) }
+                        if (!direct || !tmp.renameTo(File(p!!))) {
+                            val os = contentResolver.openOutputStream(uri, "wt") ?: throw java.io.IOException("Cannot write the original")
+                            os.use { o -> tmp.inputStream().use { it.copyTo(o) } }
+                        }
+                    } finally { tmp.delete() }
                     if (p != null) MediaScannerConnection.scanFile(applicationContext, arrayOf(p), null, null)
                     Thumbs.clear()
                 } else {
                     val name = "AnyGallery_${stamp()}.${if (png) "png" else "jpg"}"
-                    MediaSaver.save(applicationContext, false, name, if (png) "image/png" else "image/jpeg") { os -> src.compress(fmt, 95, os) }
+                    MediaSaver.save(applicationContext, false, name, if (png) "image/png" else "image/jpeg") { os -> encode(os) }
                 }
                 runOnUiThread { busy.dismiss(); toast(if (replace) "Original replaced." else "Saved in Pictures/AnyGallery"); finish() }
             } catch (t: Throwable) {

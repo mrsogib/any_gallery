@@ -71,12 +71,15 @@ object TrashManager {
                 )
             }
         } catch (e: Exception) {
+            // What: keep a damaged list. How: copy it aside. Why: the next write would erase it for good.
+            runCatching { f.copyTo(File(dir(ctx), "index.bad.json"), overwrite = true) }
             mutableListOf()
         }
     }
 
     /** Writes to a temp file first, then renames: a crash can never leave a half-written index. */
-    private fun writeIndex(ctx: Context, list: List<TrashEntry>) {
+    private fun writeIndex(ctx: Context, list: List<TrashEntry>): Boolean = runCatching {
+        // What: returns false instead of throwing. How: runCatching. Why: a full phone must not crash the app.
         val arr = JSONArray()
         for (e in list) {
             arr.put(JSONObject().apply {
@@ -88,27 +91,15 @@ object TrashManager {
         tmp.writeText(arr.toString())
         if (!tmp.renameTo(indexFile(ctx))) {
             indexFile(ctx).delete()
-            tmp.renameTo(indexFile(ctx))
+            check(tmp.renameTo(indexFile(ctx)))
         }
-    }
+    }.isSuccess
 
     fun list(ctx: Context): List<TrashEntry> = synchronized(lock) {
         readIndex(ctx).sortedByDescending { it.trashedAt }
     }
 
     // ---------- moving files ----------
-
-    /** Fast rename when on the same storage, otherwise copy then delete (SD card case). */
-    private fun moveFile(src: File, dst: File): Boolean {
-        if (src.renameTo(dst)) return true
-        return try {
-            src.inputStream().use { i -> dst.outputStream().use { o -> i.copyTo(o, 1 shl 16) } }
-            if (dst.length() == src.length() && src.delete()) true else { dst.delete(); false }
-        } catch (e: Exception) {
-            dst.delete()
-            false
-        }
-    }
 
     /** Tells Android the file path changed so the gallery lists update. */
     private fun scan(ctx: Context, path: String, mime: String?) {
@@ -128,9 +119,10 @@ object TrashManager {
             if (!src.exists() || src.length() > MAX_BYTES) continue
             val id = UUID.randomUUID().toString()
             val dst = File(dir(ctx), id)
-            if (!moveFile(src, dst)) continue
+            if (!FileOps.moveFile(src, dst)) continue
             index.add(TrashEntry(id, item.name, path, item.mime, dst.length(), System.currentTimeMillis(), item.isVideo))
-            writeIndex(ctx, index) // save after EVERY item, so a crash cannot orphan a file
+            // Save after EVERY item. If the list cannot be saved, put the file back so it is never orphaned.
+            if (!writeIndex(ctx, index)) { FileOps.moveFile(dst, src); index.removeAt(index.lastIndex); break }
             moved.add(item)
             // Remove the old row from the system media list (the file is gone from there now).
             try { ctx.contentResolver.delete(item.uri, null, null) } catch (e: Exception) { /* scanner below */ }
@@ -159,7 +151,7 @@ object TrashManager {
             dest = File(dest.parentFile, "$base (restored${if (n > 1) " $n" else ""})$ext")
             n++
         }
-        if (!moveFile(src, dest)) return false
+        if (!FileOps.moveFile(src, dest)) return false
         index.removeAll { it.id == e.id }
         writeIndex(ctx, index)
         scan(ctx, dest.absolutePath, e.mime)
