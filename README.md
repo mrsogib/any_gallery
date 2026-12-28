@@ -39,6 +39,17 @@ If the owner gives a new instruction, add it to this list and to the contributio
 17. **Other apps:** the app must stay selectable as the gallery by the phone: camera gallery button, "open with" for photos/videos, and the wallpaper menu. Keep the intent filters in `AndroidManifest.xml` (`OpenActivity`, `WallpaperPickActivity`, `APP_GALLERY` on `MainActivity`).
 18. **Future developers:** add your contribution to the log in section 2, keep this section, and update it when more things come up. The owner will keep giving recommendations.
 19. **PROTECTED - Android versions:** the app works from API (Application Programming Interface level) 23 (Android 6.0) to the newest. Do **not** raise `minSdk`. Guard every newer function or constant with `if (Build.VERSION.SDK_INT >= n)`, never with a suppress annotation. The lint report (artifact `any_gallery-lint-report`) lists unguarded ones. The check never stops the APK build.
+20. **Zip name and contents:** always `any_gallery.zip`, always the **full project** (never only the changed files). No `v2`, `full`, `fix` or similar in the name. The owner deletes the old zip before downloading the new one.
+21. **Push method:** the owner pushes from Termux with the command in "How to push" below. It empties the repo folder first, so a partial zip would delete project files.
+
+### How to push (Termux)
+
+```bash
+cd ~/any_gallery && unzip -l ~/storage/downloads/any_gallery.zip | grep -q settings.gradle.kts && git fetch origin && git reset --hard @{u} && find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} + && unzip -oq ~/storage/downloads/any_gallery.zip -d ~/any_gallery && ls && git add -A && git status --short | head -30 && { git diff --cached --quiet && echo "Already up to date" || git commit -m "Any Gallery: update"; } && git push
+```
+
+- `git reset --hard` discards uncommitted changes in `~/any_gallery`.
+- The `unzip -l ... grep` check stops the command before anything is deleted if the zip is missing or is not the full project.
 
 ---
 
@@ -67,6 +78,7 @@ Please do all of these:
 | 2026-12-28 | Claude chat | Crop box now starts at the picture's very edges (free and ratio); grid spacing: photos 4 dp gap, folders 12 dp gap with rounder corners, rounded badge | Owner: box was inset, no breathing room in the grid |
 | 2026-12-28 | Claude chat | Android version check: lint block in `app/build.gradle.kts`, two workflow steps, rule 19, comment at `minSdk`; API guards in `WallpaperPickActivity.kt` (would crash on Android 6) and `MediaRepository.kt` (precaution) | Owner: same check as Any Board |
 | 2026-12-28 | Claude chat | Build fix (FastScroller); safe "Replace original"; Trash list protected on errors; no crash on failed media read or leaving the editor early; video resumes; one shared copy/move | Owner: reduce redundancy, fix error handling and bugs |
+| 2026-12-28 | Claude chat | README: rules 20 and 21 (one zip name, full project) and the push command | Owner's request |
 |  |  |  |  |
 
 ---
