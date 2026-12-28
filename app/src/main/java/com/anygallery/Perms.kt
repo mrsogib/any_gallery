@@ -42,7 +42,9 @@ object Perms {
                 Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + activity.packageName))
             )
         } catch (e: Exception) {
-            activity.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            // What: second choice, then the app's own settings page. Why: some phones lack these screens.
+            try { activity.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+            catch (e2: Exception) { openAppSettings(activity) }
         }
     }
 

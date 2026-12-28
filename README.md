@@ -79,6 +79,9 @@ Please do all of these:
 | 2026-12-28 | Claude chat | Android version check: lint block in `app/build.gradle.kts`, two workflow steps, rule 19, comment at `minSdk`; API guards in `WallpaperPickActivity.kt` (would crash on Android 6) and `MediaRepository.kt` (precaution) | Owner: same check as Any Board |
 | 2026-12-28 | Claude chat | Build fix (FastScroller); safe "Replace original"; Trash list protected on errors; no crash on failed media read or leaving the editor early; video resumes; one shared copy/move | Owner: reduce redundancy, fix error handling and bugs |
 | 2026-12-28 | Claude chat | README: rules 20 and 21 (one zip name, full project) and the push command | Owner's request |
+| 2026-12-28 | Claude chat | `Ui.kt`: status-bar icon setup now runs after the screen is attached | Owner: app did not open |
+| 2026-12-28 | Claude chat | `CrashActivity.kt`: a crash now shows the error with a Copy button | Owner: app installs but does not open |
+| 2026-12-28 | Claude chat | `Sorter.kt`: `asReversed()` (older phones); `Perms.kt`: no crash if a settings screen is missing | Owner: trace the workflow for faults |
 |  |  |  |  |
 
 ---

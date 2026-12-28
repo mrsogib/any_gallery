@@ -73,8 +73,13 @@ fun applyInsets(root: View) {
     // Bars follow the theme (Android 14 and older); status icons turn dark on the light theme.
     (root.context as? Activity)?.window?.let { w ->
         w.statusBarColor = C.BG; w.navigationBarColor = C.BG
-        val ctl = androidx.core.view.WindowCompat.getInsetsController(w, root)
-        ctl.isAppearanceLightStatusBars = C.light; ctl.isAppearanceLightNavigationBars = C.light
+        // What: set dark / light status icons only after the screen is attached. How: root.post.
+        // Why: screens call this before setContentView; on Android 11+ asking for the insets controller
+        // that early throws a NullPointerException and the app closes on start.
+        root.post {
+            val ctl = androidx.core.view.WindowCompat.getInsetsController(w, root)
+            ctl.isAppearanceLightStatusBars = C.light; ctl.isAppearanceLightNavigationBars = C.light
+        }
     }
     ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
         val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())   // ime = keyboard, so typed boxes (custom crop ratio) are never hidden

@@ -10,7 +10,9 @@ object Sorter {
             2 -> list.sortedBy { it.size }
             else -> list.sortedBy { it.dateMs }
         }
-        return if (asc) sorted else sorted.reversed()
+        // What: newest / biggest first. How: Kotlin's asReversed(), not reversed().
+        // Why: reversed() can bind to a Java method that only exists on Android 15+, closing older phones.
+        return if (asc) sorted else sorted.asReversed()
     }
 
     /** Albums: by date = newest cover, by name = folder name, by size = number of items. */
@@ -20,6 +22,8 @@ object Sorter {
             2 -> list.sortedBy { it.count }
             else -> list.sortedBy { it.cover?.dateMs ?: 0L }
         }
-        return if (asc) sorted else sorted.reversed()
+        // What: newest / biggest first. How: Kotlin's asReversed(), not reversed().
+        // Why: reversed() can bind to a Java method that only exists on Android 15+, closing older phones.
+        return if (asc) sorted else sorted.asReversed()
     }
 }

@@ -26,6 +26,10 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.AnyGallery">
 
+        <!-- Shows the error after a crash. Own process, so it opens even when the app cannot. -->
+        <activity android:name=".CrashActivity" android:exported="false" android:process=":crash"
+            android:theme="@android:style/Theme.DeviceDefault" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
