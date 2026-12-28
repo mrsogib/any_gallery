@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.GestureDetector
+import android.view.ScaleGestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -59,6 +60,10 @@ class VideoActivity : AppCompatActivity() {
     private var seekTarget = -1
     private var gestureMode = 0              // 0 none, 1 brightness, 2 volume, 3 seek
     private var seekStart = 0
+    private val opts by lazy { Prefs(this) }     // Settings > Video player
+    private var zoom = 1f                         // pinch zoom of the picture (1 = fit)
+    private var holdActive = false                // press-and-hold fast-forward in progress
+    private var speedBeforeHold = 1f
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -108,6 +113,7 @@ class VideoActivity : AppCompatActivity() {
         playBtn = iconView(Ic.PAUSE, 0xFFFFFFFF.toInt(), 28, "Play / pause") { togglePlay() }
         controls.addView(playBtn)
         seek = SeekBar(this)
+        seek.tintAccent()
         seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) { if (fromUser) video.seekTo(p) }
             override fun onStartTrackingTouch(s: SeekBar?) { handler.removeCallbacks(hideTask) }
@@ -189,6 +195,19 @@ class VideoActivity : AppCompatActivity() {
         handler.postDelayed(hudHide, 900)
     }
 
+    /** Pinch zoom of the picture (Settings > Pinch to zoom). Zoom 1 = fit; the picture is moved back to the centre at 1. */
+    private val scaleDetector by lazy {
+        ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(d: ScaleGestureDetector): Boolean {
+                zoom = (zoom * d.scaleFactor).coerceIn(1f, 4f)
+                video.scaleX = zoom; video.scaleY = zoom
+                if (zoom <= 1.02f) { zoom = 1f; video.scaleX = 1f; video.scaleY = 1f; video.translationX = 0f; video.translationY = 0f }
+                showHud(Ic.EYE, "${"%.1f".format(zoom)}x")
+                return true
+            }
+        })
+    }
+
     private fun installGestures() {
         val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean { gestureMode = 0; return true }
@@ -197,16 +216,33 @@ class VideoActivity : AppCompatActivity() {
 
             override fun onDoubleTap(e: MotionEvent): Boolean {
                 val third = root.width / 3f
+                val sec = Prefs.skipSeconds[opts.videoSkip.coerceIn(0, Prefs.skipSeconds.size - 1)]     // Settings: 5 / 10 / 15 / 30 s
                 when {
-                    e.x < third -> { video.seekTo((video.currentPosition - 10000).coerceAtLeast(0)); showHud(Ic.BACK, "\u221210 s") }
-                    e.x > 2 * third -> { video.seekTo((video.currentPosition + 10000).coerceAtMost(video.duration)); showHud(Ic.MOVE, "+10 s") }
+                    e.x < third -> { video.seekTo((video.currentPosition - sec * 1000).coerceAtLeast(0)); showHud(Ic.BACK, "\u2212$sec s") }
+                    e.x > 2 * third -> { video.seekTo((video.currentPosition + sec * 1000).coerceAtMost(video.duration)); showHud(Ic.MOVE, "+$sec s") }
                     else -> togglePlay()
                 }
                 return true
             }
 
+            override fun onLongPress(e: MotionEvent) {
+                // hold = play faster until the finger lifts (Settings > Hold to fast-forward)
+                if (!opts.videoHoldSpeed || !video.isPlaying || scaleDetector.isInProgress || gestureMode != 0) return
+                holdActive = true
+                speedBeforeHold = speed
+                speed = Prefs.holdSpeeds[opts.videoHoldValue.coerceIn(0, Prefs.holdSpeeds.size - 1)]
+                applySpeed()
+                showHud(Ic.PLAY, "${speed.toInt()}x")
+            }
+
             override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
-                if (e1 == null) return false
+                if (e1 == null || holdActive || scaleDetector.isInProgress) return false
+                if (zoom > 1.02f) {                                       // zoomed in: dragging moves the picture
+                    video.translationX = (video.translationX - dx).coerceIn(-(zoom - 1f) * root.width / 2f, (zoom - 1f) * root.width / 2f)
+                    video.translationY = (video.translationY - dy).coerceIn(-(zoom - 1f) * root.height / 2f, (zoom - 1f) * root.height / 2f)
+                    return true
+                }
+                if (!opts.videoSwipes) return false
                 if (gestureMode == 0) {                                   // decide by the first movement
                     gestureMode = if (abs(dy) > abs(dx)) (if (e1.x < root.width / 2f) 1 else 2) else 3
                     if (gestureMode == 3) { seekStart = video.currentPosition; seekTarget = seekStart }
@@ -233,7 +269,11 @@ class VideoActivity : AppCompatActivity() {
             }
         })
         root.setOnTouchListener { _, e ->
+            if (opts.videoPinchZoom) scaleDetector.onTouchEvent(e)
             detector.onTouchEvent(e)
+            if ((e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) && holdActive) {
+                holdActive = false; speed = speedBeforeHold; applySpeed()           // let go = back to normal speed
+            }
             if ((e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) && gestureMode == 3 && seekTarget >= 0) {
                 video.seekTo(seekTarget); seekTarget = -1
             }

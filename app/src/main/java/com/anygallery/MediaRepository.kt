@@ -3,6 +3,7 @@ package com.anygallery
 import android.content.ContentUris
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.provider.MediaStore
 
 /** Reads photos and videos from MediaStore. Blocking: call from a background thread. */
@@ -37,7 +38,12 @@ object MediaRepository {
 
     private fun query(ctx: Context, base: Uri, video: Boolean, out: MutableList<MediaItem>) {
         // Column names are plain strings so they work on every Android version.
-        val extra = if (video) MediaStore.Video.Media.DURATION else MediaStore.Images.Media.ORIENTATION
+        // What: the one extra column. How: the named constants only on API 29+, the same text below it.
+        // Why: these constants are listed as API 29, so lint wants a version guard.
+        val extra = when {
+            Build.VERSION.SDK_INT >= 29 -> if (video) MediaStore.MediaColumns.DURATION else MediaStore.MediaColumns.ORIENTATION
+            else -> if (video) "duration" else "orientation"
+        }
         val projection = arrayOf(
             MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.DISPLAY_NAME,

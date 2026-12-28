@@ -15,6 +15,9 @@ import android.view.ViewOutlineProvider
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
@@ -62,6 +65,27 @@ class MainActivity : AppCompatActivity() {
     private val selected = LinkedHashSet<String>()
     private var askedPermission = false
 
+    // ---- options-driven helpers (Settings): filter chips, pinch columns, drag select, fast scroll ----
+    private var filter = 0                                // 0 All, 1 Photos, 2 Videos, 3 Screenshots, 4 Favourites
+    private lateinit var chipsScroll: HorizontalScrollView
+    private lateinit var chipsRow: LinearLayout
+    private lateinit var fastScroller: FastScroller
+    private var builtVersion = 0                          // C.version this screen was built with
+    private var dragSelecting = false
+    private var lastDragPos = -1
+    private var pinchAcc = 1f
+    private val scaleDetector by lazy {
+        ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(d: ScaleGestureDetector): Boolean { pinchAcc = 1f; return prefs.pinchGrid }
+            override fun onScale(d: ScaleGestureDetector): Boolean {
+                pinchAcc *= d.scaleFactor
+                if (pinchAcc > 1.3f) { changeColumns(-1); pinchAcc = 1f }        // spread = bigger photos
+                else if (pinchAcc < 0.77f) { changeColumns(1); pinchAcc = 1f }   // pinch = more per row
+                return true
+            }
+        })
+    }
+
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         askedPermission = true
         onPermissionChecked()
@@ -71,6 +95,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        builtVersion = C.version
         tab = prefs.defaultTab
         buildUi()
         Thread { TrashManager.purgeExpired(applicationContext) }.start()    // only items 45+ days old, each by its own age
@@ -90,7 +115,26 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (builtVersion != C.version) { recreate(); return }      // theme / accent changed in Settings
+        applyOptions()
         if (Perms.hasRead(this)) loadMedia()
+    }
+
+    /** Re-reads the options that change the grid (columns, spacing, chips, fast scroll). */
+    private fun applyOptions() {
+        grid.spanCount = spanCount()
+        fastScroller.enabled = prefs.fastScroll
+        refreshChrome()
+        adapter.notifyDataSetChanged()
+    }
+
+    /** Pinch in the grid: [delta] -1 = one column fewer (bigger photos), +1 = one more. */
+    private fun changeColumns(delta: Int) {
+        val next = (grid.spanCount + delta).coerceIn(2, 7)
+        if (next == grid.spanCount) return
+        prefs.gridCols = next
+        grid.spanCount = next
+        adapter.notifyDataSetChanged()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -102,6 +146,7 @@ class MainActivity : AppCompatActivity() {
     // ---------------- UI ----------------
 
     private fun spanCount(): Int {
+        if (prefs.gridCols in 2..7) return prefs.gridCols            // chosen in Settings or by pinching
         val widthDp = resources.displayMetrics.widthPixels / resources.displayMetrics.density
         return maxOf(3, (widthDp / 110).toInt())
     }
@@ -126,13 +171,36 @@ class MainActivity : AppCompatActivity() {
         searchRow.addView(iconView(Ic.CLOSE, C.TEXT, 20, "Close search") { closeSearch() })
         root.addView(searchRow, LinearLayout.LayoutParams(MATCH, WRAP))
 
+        chipsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(8), dp(6), dp(8), dp(6)) }
+        chipsScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; setBackgroundColor(C.BG); addView(chipsRow) }
+        root.addView(chipsScroll, LinearLayout.LayoutParams(MATCH, WRAP))
+
         val body = FrameLayout(this)
         grid = GridLayoutManager(this, spanCount())
         grid.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() {
             override fun getSpanSize(position: Int): Int = if (rows.getOrNull(position) is String) grid.spanCount else 1
         }
-        recycler = RecyclerView(this).apply { layoutManager = grid; adapter = this@MainActivity.adapter; clipToPadding = false; setPadding(dp(2), 0, dp(2), 0) }
+        recycler = RecyclerView(this).apply { layoutManager = grid; adapter = this@MainActivity.adapter; clipToPadding = false; setPadding(dp(4), dp(2), dp(4), dp(12)) }   // breathing room at the screen sides and bottom
+        recycler.addOnItemTouchListener(object : RecyclerView.OnItemTouchListener {
+            override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
+                if (prefs.pinchGrid) scaleDetector.onTouchEvent(e)
+                if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) { dragSelecting = false; lastDragPos = -1 }
+                if (dragSelecting && e.actionMasked == MotionEvent.ACTION_MOVE) { dragSelect(rv, e); return true }
+                return scaleDetector.isInProgress
+            }
+            override fun onTouchEvent(rv: RecyclerView, e: MotionEvent) {
+                if (prefs.pinchGrid) scaleDetector.onTouchEvent(e)
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_MOVE -> if (dragSelecting) dragSelect(rv, e)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { dragSelecting = false; lastDragPos = -1 }
+                }
+            }
+            override fun onRequestDisallowInterceptTouchEvent(disallow: Boolean) {}
+        })
         body.addView(recycler, FrameLayout.LayoutParams(MATCH, MATCH))
+        fastScroller = FastScroller(this, recycler) { scrollLabel(it) }
+        fastScroller.enabled = prefs.fastScroll
+        body.addView(fastScroller, FrameLayout.LayoutParams(MATCH, MATCH))
         emptyBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; visibility = View.GONE }
         emptyText = TextView(this).apply { setTextColor(C.SUB); gravity = Gravity.CENTER; setPadding(dp(24), dp(8), dp(24), dp(8)) }
         emptyButton = chip("Allow access", true) { onEmptyButton() }
@@ -177,6 +245,18 @@ class MainActivity : AppCompatActivity() {
                 topBar.setBackVisible(openBucket != null); topBar.setBackIcon(Ic.BACK)
                 topBar.addIcon(Ic.SEARCH, "Search") { searching = true; searchRow.visibility = View.VISIBLE; searchBox.requestFocus() }
                 topBar.addIcon(Ic.MORE, "More") { mainMenu(it) }
+            }
+        }
+        // quick filter chips (an option); not shown while selecting or on the folder list
+        chipsRow.removeAllViews()
+        val showChips = prefs.filterChips && !selecting && !(tab == 1 && openBucket == null)
+        chipsScroll.visibility = if (showChips) View.VISIBLE else View.GONE
+        if (showChips) {
+            listOf("All", "Photos", "Videos", "Screenshots", "Favourites").forEachIndexed { i, name ->
+                val c = chip(name, i == filter) { filter = i; refresh() }
+                c.textSize = 13f
+                c.background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = dpf(18f); setColor(if (i == filter) C.ACCENT else C.BAR) }
+                chipsRow.addView(c, LinearLayout.LayoutParams(WRAP, WRAP).apply { setMargins(dp(3), 0, dp(3), 0) })
             }
         }
         // bottom tabs (icons)
@@ -285,6 +365,39 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun isScreenshot(i: MediaItem) =
+        i.name.startsWith("Screenshot", true) || i.bucketName.contains("screenshot", true) || (i.dir?.contains("screenshot", true) == true)
+
+    /** Text of the fast-scroll bubble for the row at [pos]: month, first letter or size, depending on the sort. */
+    private fun scrollLabel(pos: Int): String {
+        val month = SimpleDateFormat("MMM yyyy", Locale.getDefault())
+        val row = rows.getOrNull(pos) ?: return ""
+        val item = when (row) { is MediaItem -> row; is String -> rows.drop(pos).firstOrNull { it is MediaItem } as? MediaItem; else -> null }
+        return when {
+            row is Bucket -> row.name.take(1).uppercase()
+            item == null -> ""
+            effectiveSort().first == 1 -> item.name.take(1).uppercase()
+            effectiveSort().first == 2 -> android.text.format.Formatter.formatShortFileSize(this, item.size)
+            else -> month.format(Date(item.dateMs))
+        }
+    }
+
+    /** Drag-select: while the finger slides over photos after a long-press, everything it passes is selected. */
+    private fun dragSelect(rv: RecyclerView, e: MotionEvent) {
+        if (e.y < dp(72)) rv.scrollBy(0, -dp(14)) else if (e.y > rv.height - dp(72)) rv.scrollBy(0, dp(14))   // edge = auto-scroll
+        val child = rv.findChildViewUnder(e.x, e.y) ?: return
+        val pos = rv.getChildAdapterPosition(child)
+        if (pos < 0) return
+        val from = if (lastDragPos < 0) pos else lastDragPos
+        var changed = false
+        for (p in minOf(from, pos)..maxOf(from, pos)) {
+            val r = rows.getOrNull(p)
+            if (r is MediaItem && selected.add(r.key)) changed = true
+        }
+        lastDragPos = pos
+        if (changed) { refreshChrome(); adapter.notifyItemRangeChanged(minOf(from, pos), Math.abs(from - pos) + 1) }
+    }
+
     /** Builds the list shown in the grid from tab, folder, search and sort. */
     private fun buildRows() {
         val q = query.lowercase()
@@ -293,11 +406,21 @@ class MainActivity : AppCompatActivity() {
         val out = ArrayList<Any>()
         if (folder == null && tab == 1) {
             val b = Sorter.buckets(MediaRepository.buckets(all, prefs.customFolders), prefs.albumSortBy, prefs.albumSortAsc)
-            out.addAll(b.filter { q.isEmpty() || it.name.lowercase().contains(q) })
+                .filter { q.isEmpty() || it.name.lowercase().contains(q) }
+            val pins = prefs.pinnedFolders
+            // pinned folders first (an option), the order inside each part stays as sorted
+            out.addAll(if (prefs.pinnedFirst && pins.isNotEmpty()) b.filter { pins.contains(folderKey(it)) } + b.filter { !pins.contains(folderKey(it)) } else b)
         } else {
             var items = all.filter { matches(it) }
             if (folder != null) items = items.filter { it.dir == folder.dir && (folder.dir != null || it.bucketId == folder.id) }
             if (folder == null && tab == 2) items = items.filter { Favs.isFav(this, it) }
+            items = when (filter) {                                       // quick filter chips
+                1 -> items.filter { !it.isVideo }
+                2 -> items.filter { it.isVideo }
+                3 -> items.filter { isScreenshot(it) }
+                4 -> items.filter { Favs.isFav(this, it) }
+                else -> items
+            }
             val (by, asc) = effectiveSort()
             val sorted = Sorter.items(items, by, asc)
             var last = ""
@@ -320,7 +443,7 @@ class MainActivity : AppCompatActivity() {
         adapter.notifyDataSetChanged()
         if (Perms.hasRead(this)) {
             emptyBox.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
-            emptyText.text = when { query.isNotEmpty() -> "Nothing found"; tab == 2 && openBucket == null -> "No favourites yet.\nOpen a photo and tap the heart."; else -> "No photos or videos found" }
+            emptyText.text = when { query.isNotEmpty() -> "Nothing found"; filter != 0 -> "Nothing matches this filter"; tab == 2 && openBucket == null -> "No favourites yet.\nOpen a photo and tap the heart."; else -> "No photos or videos found" }
             emptyButton.visibility = View.GONE
         }
     }
@@ -436,20 +559,7 @@ class MainActivity : AppCompatActivity() {
         dlg = b.show()
     }
 
-    private fun showSettings() {
-        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(8), dp(8), 0) }
-        box.addView(choiceRow("Open the app on", listOf("All", "Albums", "Favourites"), prefs.defaultTab) { prefs.defaultTab = it })
-        box.addView(CheckBox(this).apply {
-            text = "Ask before moving to Trash"; setTextColor(C.TEXT); isChecked = prefs.askBeforeDelete
-            setPadding(dp(8), dp(12), dp(8), dp(8))
-            setOnCheckedChangeListener { _, v -> prefs.askBeforeDelete = v }
-        })
-        val b = AlertDialog.Builder(this).setTitle("Settings").setView(box).setPositiveButton("Done", null)
-        if (Build.VERSION.SDK_INT >= 30 && !Environment.isExternalStorageManager()) {
-            b.setNeutralButton("Allow all files access") { _, _ -> Perms.openAllFilesSettings(this) }
-        }
-        b.show()
-    }
+    private fun showSettings() { startActivity(Intent(this, SettingsActivity::class.java)) }
 
     // ---------------- grid ----------------
 
@@ -471,20 +581,26 @@ class MainActivity : AppCompatActivity() {
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Cell {
             val ctx = this@MainActivity
-            val frame = FrameLayout(ctx).apply { setPadding(dp(1), dp(1), dp(1), dp(1)) }
+            val frame = FrameLayout(ctx)   // spacing is set per row type in onBindViewHolder
             val img = ImageView(ctx).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP; setBackgroundColor(C.BAR)
                 clipToOutline = true
                 outlineProvider = object : ViewOutlineProvider() {
-                    override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, dpf(6f)) }
+                    override fun getOutline(v: View, o: Outline) {
+                        // corner size comes from the cell (folders are rounder than photos)
+                        o.setRoundRect(0, 0, v.width, v.height, ((v.parent as? View)?.tag as? Float) ?: dpf(8f))
+                    }
                 }
             }
-            val label = TextView(ctx).apply { setTextColor(C.TEXT); textSize = 11f; setBackgroundColor(0x99000000.toInt()); setPadding(dp(6), dp(2), dp(6), dp(2)) }
+            val label = TextView(ctx).apply {
+                setTextColor(C.TEXT); textSize = 11f; setPadding(dp(7), dp(2), dp(7), dp(2))
+                background = android.graphics.drawable.GradientDrawable().apply { setColor(0x99000000.toInt()); cornerRadius = dpf(8f) }
+            }
             val check = ImageView(ctx).apply { setImageDrawable(IconDrawable(Ic.CHECK_CIRCLE, C.ACCENT)); setBackgroundColor(0xAA000000.toInt()) }
             val heart = ImageView(ctx).apply { setImageDrawable(IconDrawable(Ic.HEART_FILL, C.DANGER)) }
             val header = TextView(ctx).apply { setTextColor(C.TEXT); textSize = 14f; setPadding(dp(10), dp(14), dp(10), dp(6)) }
             frame.addView(img, FrameLayout.LayoutParams(MATCH, MATCH))
-            frame.addView(label, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.START))
+            frame.addView(label, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.START).apply { setMargins(dp(8), 0, 0, dp(8)) })
             frame.addView(heart, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.TOP or Gravity.START).apply { setMargins(dp(5), dp(5), 0, 0) })
             frame.addView(check, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.TOP or Gravity.END).apply { setMargins(0, dp(4), dp(4), 0) })
             frame.addView(header, FrameLayout.LayoutParams(MATCH, WRAP))
@@ -497,6 +613,7 @@ class MainActivity : AppCompatActivity() {
             val size = (if (recycler.width > 0) recycler.width else resources.displayMetrics.widthPixels) / grid.spanCount
             if (row is String) {                                // date header
                 h.frame.layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
+                h.frame.setPadding(0, 0, 0, 0)
                 h.img.visibility = View.GONE; h.label.visibility = View.GONE; h.check.visibility = View.GONE; h.heart.visibility = View.GONE
                 h.header.visibility = View.VISIBLE; h.header.text = row
                 h.frame.setOnClickListener(null); h.frame.setOnLongClickListener(null)
@@ -504,6 +621,13 @@ class MainActivity : AppCompatActivity() {
             }
             h.frame.layoutParams = RecyclerView.LayoutParams(MATCH, size)
             h.header.visibility = View.GONE; h.img.visibility = View.VISIBLE
+            // spacing and corners come from Settings; folders get a bigger gap and rounder corners
+            val g = prefs.gridGap.coerceIn(0, 2)
+            val gap = dp(if (row is Bucket) intArrayOf(3, 6, 10)[g] else intArrayOf(1, 2, 5)[g])
+            h.frame.setPadding(gap, gap, gap, gap)
+            val c = prefs.corners.coerceIn(0, 2)
+            h.frame.tag = dpf(if (row is Bucket) floatArrayOf(0f, 16f, 24f)[c] else floatArrayOf(0f, 8f, 16f)[c])
+            h.img.invalidateOutline()
             when (row) {
                 is MediaItem -> {
                     val isSel = selected.contains(row.key)
@@ -514,7 +638,11 @@ class MainActivity : AppCompatActivity() {
                     h.heart.visibility = if (Favs.isFav(ctx, row)) View.VISIBLE else View.GONE
                     h.img.alpha = if (isSel) 0.55f else 1f
                     h.frame.setOnClickListener { if (selected.isNotEmpty()) toggle(row) else open(row) }
-                    h.frame.setOnLongClickListener { toggle(row); true }
+                    h.frame.setOnLongClickListener {
+                        toggle(row)
+                        dragSelecting = prefs.dragSelect; lastDragPos = h.bindingAdapterPosition      // slide to select more
+                        true
+                    }
                 }
                 is Bucket -> {
                     val cover = row.cover
@@ -522,11 +650,19 @@ class MainActivity : AppCompatActivity() {
                     else { h.img.tag = null; h.img.setImageDrawable(IconDrawable(Ic.FOLDER, C.SUB)); h.img.scaleType = ImageView.ScaleType.CENTER }
                     if (cover != null) h.img.scaleType = ImageView.ScaleType.CENTER_CROP
                     h.label.visibility = View.VISIBLE
-                    h.label.text = "${row.name}  \u00B7  ${row.count}"
+                    h.label.text = (if (prefs.pinnedFolders.contains(folderKey(row))) "\u2605 " else "") + "${row.name}  \u00B7  ${row.count}"
                     h.check.visibility = View.GONE; h.heart.visibility = View.GONE
                     h.img.alpha = 1f
                     h.frame.setOnClickListener { openBucket = row; refresh() }
-                    h.frame.setOnLongClickListener(null)
+                    h.frame.setOnLongClickListener {                  // long-press a folder: pin / unpin
+                        val pins = prefs.pinnedFolders.toMutableSet()
+                        val k = folderKey(row)
+                        if (!pins.remove(k)) pins.add(k)
+                        prefs.pinnedFolders = pins
+                        toast(if (pins.contains(k)) "Pinned to the top." else "Unpinned.")
+                        refresh()
+                        true
+                    }
                 }
             }
         }

@@ -26,16 +26,19 @@ If the owner gives a new instruction, add it to this list and to the contributio
    - Deleting moves the item to Trash **without asking by default**, for files **up to 3 GB**.
    - There is an **option to ask first**.
    - **Never delete for good at once.** The only exception the owner approved: files **over 3 GB** cannot go to Trash, so they are deleted permanently (always after a confirmation).
+   - Inside the Trash screen the owner can delete items for good: tap an item (Restore / Delete forever) or select several and use the delete icon. Always asks first. There is still **no "empty trash" button**.
 8. **Trash auto-delete:** only items **older than 45 days**, each by its own age. Never "everything every 45 days".
 9. **Inspiration:** Goodwy's Right Gallery, **but** do not hand many options to the user. Ask the owner what to hand over and what to keep as a default.
-10. **Owner-approved user options (the ONLY ones):** Ask before moving to Trash; Open the app on (All / Albums / Favourites); Sort (by date, name, size; ascending or descending) with a **scope** choice: this folder only, or the whole app.
+10. **User options:** the owner wants behaviours to be **switchable options, not fixed**. All options live on one **Settings** screen (`SettingsActivity.kt`, keys `o_...` in `Prefs.kt`, "Reset all options" button): theme (dark / AMOLED / light) + accent colour, grid columns / spacing / corners, pinch columns, drag-select, filter chips, fast scroll, pinned folders, viewer swipe gestures, video gestures (skip seconds, hold speed, pinch zoom), editor layout (panel height, "More" chip, one slider at a time, hide rows while dragging), trash order, ask before Trash, start tab. New features should get an option the same way. Sort has a scope choice (this folder only / whole app).
 11. **Layout rules from the owner:** Trash is hidden in the top dropdown menu (not on the main screen). Icons, not text, for actions on the photo and video views. The **Delete button is at the TOP** of the screen (so it is not hit by accident). Video player: swipe gestures for brightness and volume, selectable playback speed.
 12. **Normal gallery features** are wanted: select, copy, move, delete, create folders, favourites, rename, details, share, search, slideshow, and so on.
 13. **All files access** is fine on the owner's phone (used for silent Trash, copy, move, rename).
 14. **Naming:** underscores in our own names (`any_gallery`, `any_goal`), not hyphens. Names that Android, Gradle or GitHub fix with a hyphen stay as they are.
 15. **Repository zip:** the app code is at the top level of the zip (no extra folder around it).
 16. **README + comments:** this README keeps the owner's rules strictly. Code blocks carry comments explaining **why** and **what** they do.
-17. **Future developers:** add your contribution to the log in section 2, keep this section, and update it when more things come up. The owner will keep giving recommendations.
+17. **Other apps:** the app must stay selectable as the gallery by the phone: camera gallery button, "open with" for photos/videos, and the wallpaper menu. Keep the intent filters in `AndroidManifest.xml` (`OpenActivity`, `WallpaperPickActivity`, `APP_GALLERY` on `MainActivity`).
+18. **Future developers:** add your contribution to the log in section 2, keep this section, and update it when more things come up. The owner will keep giving recommendations.
+19. **PROTECTED - Android versions:** the app works from API (Application Programming Interface level) 23 (Android 6.0) to the newest. Do **not** raise `minSdk`. Guard every newer function or constant with `if (Build.VERSION.SDK_INT >= n)`, never with a suppress annotation. The lint report (artifact `any_gallery-lint-report`) lists unguarded ones. The check never stops the APK build.
 
 ---
 
@@ -58,6 +61,11 @@ Please do all of these:
 | 2026-12-20 | Claude chat | Names use underscores: zip `any_gallery.zip`, Gradle project `any_gallery`, APK artifact `any_gallery_debug_apk` | Owner's naming rule (underscore, not hyphen). Hyphens that Android/Gradle/GitHub require stay (for example `mipmap-hdpi`, `app-debug.apk`, `runs-on`) |
 | 2026-12-20 | Claude chat | Editor tools grouped into 5 sections (Adjust, Crop, Filters, Doodle, Effects) with two strips (sections, then tools of the open section); Crop gets a Custom W : H ratio input; sort scope option (this folder only / whole app, "Use app sort" to drop a folder's own sort); keyboard inset added to `applyInsets` and `adjustResize` for the editor | Owner's request: blunt edit panel, custom crop ratio, sort for current folder vs whole app |
 | 2026-12-20 | Claude chat | Default sort: files in every folder new to old; the list of folders (Albums tab) has its own sort, default by name A-Z, set from the Sort dialog while on Albums | Owner's rule: files new to old, folders by name |
+| 2026-12-28 | Claude chat | Trash: tap list is now Restore / Delete forever (was easy to mis-tap); selecting items now also has a Delete forever icon (multi), with a confirm | Owner: trash items were not deletable |
+| 2026-12-28 | Claude chat | Works with other apps: stock camera's gallery button (APP_GALLERY), opening photos/videos from other apps (`OpenActivity`: VIEW + camera REVIEW), and Any Gallery in the phone's wallpaper menu (`WallpaperPickActivity`, SET_WALLPAPER permission) | Owner: stock camera and wallpaper menu did not find the app |
+| 2026-12-28 | Claude chat | **Options batch:** Settings screen; theme dark / AMOLED / light + accent; pinch columns; drag-select; filter chips (All, Photos, Videos, Screenshots, Favourites); fast scroll with date bubble; pinned folders (long-press a folder); viewer swipe up = details, swipe down = close; trash order + red days-left badge; Auto enhance tool; editor options (panel height, More chip, one slider at a time, hide rows while dragging); video: hold to fast-forward, pinch zoom, skip seconds | Owner: "put everything you suggest, with options to play around" |
+| 2026-12-28 | Claude chat | Crop box now starts at the picture's very edges (free and ratio); grid spacing: photos 4 dp gap, folders 12 dp gap with rounder corners, rounded badge | Owner: box was inset, no breathing room in the grid |
+| 2026-12-28 | Claude chat | Android version check: lint block in `app/build.gradle.kts`, two workflow steps, rule 19, comment at `minSdk`; API guards in `WallpaperPickActivity.kt` (would crash on Android 6) and `MediaRepository.kt` (precaution) | Owner: same check as Any Board |
 |  |  |  |  |
 
 ---
@@ -66,7 +74,8 @@ Please do all of these:
 
 | Topic | Files |
 |-------|-------|
-| Home screen, tabs, selection, sort (folder / whole app scope), settings | `MainActivity.kt`, `Sorter.kt`, `Prefs.kt`, `Favs.kt` |
+| Home screen, tabs, selection, sort (folder / whole app scope), filter chips, pinch / drag-select | `MainActivity.kt`, `Sorter.kt`, `Prefs.kt`, `Favs.kt`, `FastScroller.kt` |
+| Settings screen and every option | `SettingsActivity.kt`, `Prefs.kt` (keys `o_...`), colours in `Ui.kt` (`C`), start-up in `App.kt` |
 | Copy / move / rename / folders | `FileOps.kt`, `Dialogs.kt` |
 | Photo viewer (icons, delete at top) | `ViewerActivity.kt`, `ZoomImageView.kt` |
 | Video player (gestures, speed) | `VideoActivity.kt` |

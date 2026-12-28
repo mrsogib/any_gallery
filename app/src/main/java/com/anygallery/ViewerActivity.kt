@@ -200,6 +200,11 @@ class ViewerActivity : AppCompatActivity() {
             val ctx = this@ViewerActivity
             val side = maxOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
             h.zoom.setImageDrawable(null)
+            // gestures chosen in Settings > Photo viewer
+            val opts = Prefs(ctx)
+            h.zoom.doubleTapZoom = opts.doubleTapZoom
+            h.zoom.onSwipeUp = if (opts.swipeUpDetails) ({ Dialogs.info(ctx, item) }) else null
+            h.zoom.onSwipeDown = if (opts.swipeDownClose) ({ finish() }) else null
             if (item.isVideo) {
                 h.zoom.zoomEnabled = false
                 h.play.visibility = View.VISIBLE

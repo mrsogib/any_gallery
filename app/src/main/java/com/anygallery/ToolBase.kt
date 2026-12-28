@@ -77,6 +77,7 @@ open class SimpleTool(
     var px = 0.5f
     var py = 0.5f
     var amount = 100          // the Intensity slider (0..100)
+    private var activeSlider = 0   // "One slider at a time" option: which slider is shown
 
     fun v(i: Int) = vals[i]
     fun c(i: Int) = sel[i]
@@ -85,6 +86,7 @@ open class SimpleTool(
         sliders.forEachIndexed { i, s -> vals[i] = s.def }
         groups.forEachIndexed { i, g -> sel[i] = g.def }
         px = 0.5f; py = 0.5f; amount = 100
+        activeSlider = 0
     }
 
     /** Runs the effect; with Intensity < 100 the result is mixed back with the original. */
@@ -105,7 +107,33 @@ open class SimpleTool(
         groups.forEachIndexed { gi, g ->
             col.addView(ctx.choiceRow(g.label, g.options, sel[gi]) { sel[gi] = it; host.requestPreview() })
         }
-        sliders.forEachIndexed { si, s ->
+        if (Prefs(ctx).oneSlider && sliders.size > 1) {
+            // Settings > Editor > One slider at a time: a row of names, and only the chosen slider below it
+            val names = ArrayList<TextView>()
+            val holder = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            fun nameOf(i: Int) = if (vals[i] != sliders[i].def) "${sliders[i].label} ${vals[i]}" else sliders[i].label
+            fun show(i: Int) {
+                activeSlider = i.coerceIn(0, sliders.size - 1)
+                names.forEachIndexed { j, c ->
+                    c.setBackgroundColor(if (j == activeSlider) C.ACCENT else C.BG)
+                    c.setTextColor(if (j == activeSlider) C.ON_ACCENT else C.TEXT)
+                }
+                holder.removeAllViews()
+                val idx = activeSlider
+                holder.addView(ctx.slider(sliders[idx].label, sliders[idx].min, sliders[idx].max, vals[idx]) {
+                    vals[idx] = it; host.requestPreview(); names[idx].text = nameOf(idx)
+                })
+            }
+            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            sliders.forEachIndexed { i, _ ->
+                val c = ctx.chip(nameOf(i), false) { show(i) }
+                names.add(c)
+                row.addView(c, LinearLayout.LayoutParams(WRAP, WRAP).apply { setMargins(ctx.dp(11), ctx.dp(4), 0, ctx.dp(4)) })
+            }
+            col.addView(android.widget.HorizontalScrollView(ctx).apply { isHorizontalScrollBarEnabled = false; addView(row) })
+            col.addView(holder)
+            show(activeSlider)
+        } else sliders.forEachIndexed { si, s ->
             col.addView(ctx.slider(s.label, s.min, s.max, vals[si]) { vals[si] = it; host.requestPreview() })
         }
         return ScrollView(ctx).apply { addView(col) }

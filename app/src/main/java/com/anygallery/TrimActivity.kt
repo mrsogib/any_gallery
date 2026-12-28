@@ -108,7 +108,7 @@ class TrimActivity : AppCompatActivity() {
     private fun setMode(keep: Boolean) {
         keepInside = keep
         keepChip.setBackgroundColor(if (keep) C.ACCENT else C.BAR); keepChip.setTextColor(if (keep) C.BG else C.TEXT)
-        discardChip.setBackgroundColor(if (keep) C.BAR else C.ACCENT); discardChip.setTextColor(if (keep) C.TEXT else C.BG)
+        discardChip.setBackgroundColor(if (keep) C.BAR else C.ACCENT); discardChip.setTextColor(if (keep) C.TEXT else C.ON_ACCENT)
         refreshInfo()
     }
 

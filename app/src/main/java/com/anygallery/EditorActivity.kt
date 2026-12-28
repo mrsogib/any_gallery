@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.View
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -51,6 +52,13 @@ class EditorActivity : AppCompatActivity(), EditorHost {
     private var path: String? = null
     private val groups = Tools.groups()          // sections of the tool strip: Adjust, Crop, Filters, Doodle, Effects
     private val tools = groups.flatMap { it.tools }
+    private val opts by lazy { Prefs(this) }          // Settings > Editor options
+    /** Tools tucked under "More" when that option is on. */
+    private val rareTools = setOf("Grunge", "HDR scape", "Tonal contrast", "Frames", "Face", "Double exposure")
+    private var moreOpen = false
+    private var stripGroup = 0
+    private lateinit var stripScroll: HorizontalScrollView
+    private lateinit var groupScroll: HorizontalScrollView
     private val lastInGroup = HashMap<Int, Tool>()   // remembers the last tool used in each section
     private lateinit var current: Tool
     private var working: Bitmap? = null
@@ -114,15 +122,20 @@ class EditorActivity : AppCompatActivity(), EditorHost {
         root.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
 
         panelBox = FrameLayout(this).apply { setBackgroundColor(C.BAR) }
-        root.addView(panelBox, LinearLayout.LayoutParams(MATCH, dp(230)))
+        root.addView(panelBox, LinearLayout.LayoutParams(MATCH, dp(intArrayOf(180, 230, 290)[opts.panelHeight.coerceIn(0, 2)])))   // Settings > Tool panel height
 
         // two rows: sections on top (big), the tools of the open section below
         strip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         groupStrip = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; setBackgroundColor(C.BG); addView(strip) },
-            LinearLayout.LayoutParams(MATCH, WRAP))
-        root.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; setBackgroundColor(C.BAR); addView(groupStrip) },
-            LinearLayout.LayoutParams(MATCH, WRAP))
+        stripScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; setBackgroundColor(C.BG); addView(strip) }
+        groupScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; setBackgroundColor(C.BAR); addView(groupStrip) }
+        root.addView(stripScroll, LinearLayout.LayoutParams(MATCH, WRAP))
+        root.addView(groupScroll, LinearLayout.LayoutParams(MATCH, WRAP))
+        // Settings > Hide tool rows while dragging a slider: the picture gets the room while you drag
+        SliderTouch.listener = if (opts.hideRowsOnDrag) ({ down: Boolean ->
+            val v = if (down) View.GONE else View.VISIBLE
+            stripScroll.visibility = v; groupScroll.visibility = v
+        }) else null
 
         setContentView(root)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -139,6 +152,7 @@ class EditorActivity : AppCompatActivity(), EditorHost {
 
     override fun onDestroy() {
         super.onDestroy()
+        SliderTouch.listener = null
         exec.shutdownNow()
         if (::history.isInitialized) history.clear()
     }
@@ -221,7 +235,17 @@ class EditorActivity : AppCompatActivity(), EditorHost {
         rebuildPanel()
         // section row + tool row
         val gi = groups.indexOfFirst { it.tools.contains(t) }
+        if (gi != stripGroup) moreOpen = false
+        stripGroup = gi
+        if (opts.moreChip && rareTools.contains(t.name)) moreOpen = true     // a rare tool in use must stay visible
         lastInGroup[gi] = t
+        buildStrips(t)
+        requestPreview()
+    }
+
+    /** Draws the section row and the tool row (rare tools hidden behind "More" when that option is on). */
+    private fun buildStrips(t: Tool) {
+        val gi = stripGroup
         groupStrip.removeAllViews()
         groups.forEachIndexed { i, g ->
             val tab = chip(g.name, i == gi) { if (i != gi) selectTool(lastInGroup[i] ?: g.tools[0]) }
@@ -230,12 +254,19 @@ class EditorActivity : AppCompatActivity(), EditorHost {
             groupStrip.addView(tab, LinearLayout.LayoutParams(WRAP, WRAP).apply { setMargins(dp(3), dp(6), dp(3), dp(6)) })
         }
         strip.removeAllViews()
-        for (x in groups[gi].tools) {
+        val inGroup = groups[gi].tools
+        val rare = if (opts.moreChip) inGroup.filter { rareTools.contains(it.name) } else emptyList()
+        for (x in inGroup) {
+            if (rare.contains(x) && !moreOpen) continue
             val tab = chip(x.name, x === t) { selectTool(x) }
             if (x !== t) tab.setBackgroundColor(C.BG)
             strip.addView(tab, LinearLayout.LayoutParams(WRAP, WRAP).apply { setMargins(dp(3), dp(6), dp(3), dp(6)) })
         }
-        requestPreview()
+        if (rare.isNotEmpty()) {
+            val more = chip(if (moreOpen) "Less" else "More", false) { moreOpen = !moreOpen; buildStrips(current) }
+            more.setBackgroundColor(C.BG)
+            strip.addView(more, LinearLayout.LayoutParams(WRAP, WRAP).apply { setMargins(dp(3), dp(6), dp(3), dp(6)) })
+        }
     }
 
     private fun cancelTool() {

@@ -69,14 +69,14 @@ class EditorCanvas(ctx: Context) : View(ctx) {
         val r = ratio
         val b = base
         if (r == null || b == null) {
-            val i = 0.08f
+            val i = 0f          // owner: the box starts at the very edges (corners on the picture's corners)
             floatArrayOf(i, i, 1 - i, i, 1 - i, 1 - i, i, 1 - i).copyInto(quad)
         } else {
-            // largest centred rectangle of that shape, a little inside the picture
+            // largest centred rectangle of that shape that fits the picture: it touches the edges, no gap
             val k = r * b.height / b.width                 // wn / hn
-            var hn = min(0.9f, 0.9f / k)
-            var wn = hn * k
-            if (wn > 0.9f) { wn = 0.9f; hn = wn / k }
+            var wn = 1f
+            var hn = 1f / k
+            if (hn > 1f) { hn = 1f; wn = k }
             rect[0] = (1 - wn) / 2f; rect[1] = (1 - hn) / 2f; rect[2] = rect[0] + wn; rect[3] = rect[1] + hn
             rectToQuad()
         }

@@ -24,14 +24,35 @@ import java.util.Locale
  * (colours, top bar, busy dialog) live here once instead of being copied.
  */
 
-/** Dark colour palette used everywhere. */
+/**
+ * Colour palette used everywhere. The values can change (Settings > Theme / Accent), so they are `var`.
+ * [apply] reads the owner's choice; screens built later pick up the new colours (they are recreated after a change).
+ */
 object C {
-    val BG = 0xFF121212.toInt()
-    val BAR = 0xFF1E1E1E.toInt()
-    val ACCENT = 0xFF4FC3F7.toInt()
-    val TEXT = 0xFFEEEEEE.toInt()
-    val SUB = 0xFFAAAAAA.toInt()
-    val DANGER = 0xFFEF5350.toInt()
+    var BG = 0xFF121212.toInt()
+    var BAR = 0xFF1E1E1E.toInt()
+    var ACCENT = 0xFF4FC3F7.toInt()
+    var TEXT = 0xFFEEEEEE.toInt()
+    var SUB = 0xFFAAAAAA.toInt()
+    var DANGER = 0xFFEF5350.toInt()
+    /** Text colour used ON the accent colour (selected chips); always dark so every accent stays readable. */
+    const val ON_ACCENT = 0xFF101010.toInt()
+    var light = false
+    /** Goes up on every change so open screens know they must rebuild. */
+    var version = 0
+
+    val accentNames = listOf("Sky", "Green", "Orange", "Pink", "Purple", "Red")
+    private val accents = intArrayOf(0xFF4FC3F7.toInt(), 0xFF66BB6A.toInt(), 0xFFFFA726.toInt(), 0xFFF06292.toInt(), 0xFFBA68C8.toInt(), 0xFFEF5350.toInt())
+
+    fun apply(p: Prefs) {
+        when (p.theme) {
+            1 -> { BG = 0xFF000000.toInt(); BAR = 0xFF0B0B0B.toInt(); TEXT = 0xFFEEEEEE.toInt(); SUB = 0xFFAAAAAA.toInt(); light = false }   // AMOLED black
+            2 -> { BG = 0xFFF2F2F2.toInt(); BAR = 0xFFFFFFFF.toInt(); TEXT = 0xFF1B1B1B.toInt(); SUB = 0xFF666666.toInt(); light = true }
+            else -> { BG = 0xFF121212.toInt(); BAR = 0xFF1E1E1E.toInt(); TEXT = 0xFFEEEEEE.toInt(); SUB = 0xFFAAAAAA.toInt(); light = false }
+        }
+        ACCENT = accents[p.accent.coerceIn(0, accents.size - 1)]
+        version++
+    }
 }
 
 const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
@@ -47,7 +68,14 @@ fun Context.toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).sh
  * Android 15+ draws apps edge-to-edge (under status/navigation bars).
  * This pads the root view so content is never hidden behind the system bars.
  */
+@Suppress("DEPRECATION")
 fun applyInsets(root: View) {
+    // Bars follow the theme (Android 14 and older); status icons turn dark on the light theme.
+    (root.context as? Activity)?.window?.let { w ->
+        w.statusBarColor = C.BG; w.navigationBarColor = C.BG
+        val ctl = androidx.core.view.WindowCompat.getInsetsController(w, root)
+        ctl.isAppearanceLightStatusBars = C.light; ctl.isAppearanceLightNavigationBars = C.light
+    }
     ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
         val b = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())   // ime = keyboard, so typed boxes (custom crop ratio) are never hidden
         v.setPadding(b.left, b.top, b.right, b.bottom)
@@ -89,7 +117,7 @@ fun Context.chip(text: String, selected: Boolean, onClick: () -> Unit): TextView
         textSize = 14f
         gravity = Gravity.CENTER
         setPadding(dp(14), dp(8), dp(14), dp(8))
-        setTextColor(if (selected) C.BG else C.TEXT)
+        setTextColor(if (selected) C.ON_ACCENT else C.TEXT)
         setBackgroundColor(if (selected) C.ACCENT else C.BAR)
         setOnClickListener { onClick() }
     }
@@ -151,19 +179,29 @@ class TopBar(ctx: Context, title: String, private val onBack: (() -> Unit)? = nu
 }
 
 /** A labelled slider. [onChange] gets the value (min..max) only when the USER moves it. */
+/** Colours a SeekBar with the chosen accent (the theme no longer has a fixed accent colour). */
+fun android.widget.SeekBar.tintAccent() {
+    val tint = android.content.res.ColorStateList.valueOf(C.ACCENT)
+    progressTintList = tint; thumbTintList = tint
+}
+
+/** The editor listens here to hide / show its tool rows while a slider is dragged (an option). */
+object SliderTouch { var listener: ((Boolean) -> Unit)? = null }
+
 fun Context.slider(label: String, min: Int, max: Int, value: Int, onChange: (Int) -> Unit): View {
     val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(2), dp(16), dp(2)) }
     val head = TextView(this).apply { text = "$label  $value"; setTextColor(C.SUB); textSize = 12f }
     val bar = android.widget.SeekBar(this)
     bar.max = max - min
     bar.progress = value - min
+    bar.tintAccent()
     bar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
         override fun onProgressChanged(s: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
             head.text = "$label  ${p + min}"
             if (fromUser) onChange(p + min)
         }
-        override fun onStartTrackingTouch(s: android.widget.SeekBar?) {}
-        override fun onStopTrackingTouch(s: android.widget.SeekBar?) {}
+        override fun onStartTrackingTouch(s: android.widget.SeekBar?) { SliderTouch.listener?.invoke(true) }
+        override fun onStopTrackingTouch(s: android.widget.SeekBar?) { SliderTouch.listener?.invoke(false) }
     })
     row.addView(head)
     row.addView(bar)
@@ -180,7 +218,7 @@ fun Context.choiceRow(label: String, options: List<String>, selected: Int, onPic
         val c = chip(name, i == selected) {
             chips.forEachIndexed { j, v ->
                 v.setBackgroundColor(if (j == i) C.ACCENT else C.BG)
-                v.setTextColor(if (j == i) C.BG else C.TEXT)
+                v.setTextColor(if (j == i) C.ON_ACCENT else C.TEXT)
             }
             onPick(i)
         }

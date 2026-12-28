@@ -22,7 +22,7 @@ object Tools {
      * To add a tool: put it into the section where it belongs (or make a new ToolGroup).
      */
     fun groups(): List<ToolGroup> = listOf(
-        ToolGroup("Adjust", listOf(tune(), details(), CurvesTool(), whiteBalance(), SelectiveTool())),
+        ToolGroup("Adjust", listOf(auto(), tune(), details(), CurvesTool(), whiteBalance(), SelectiveTool())),
         ToolGroup("Crop", listOf(CropTool(), RotateTool(), perspective(), expand())),
         ToolGroup("Filters", listOf(looks(), vintage(), retrolux(), noir(), bw(), grain(), grunge(), drama(), hdr(), tonal())),
         ToolGroup("Doodle", listOf(DoodleTool(), TextTool(), BrushTool(false), BrushTool(true))),
@@ -34,6 +34,9 @@ object Tools {
 
     private fun looks() = SimpleTool("Looks", listOf(s("Intensity", 0, 100, 100)),
         listOf(Group("Look", Fx.lookNames)), fx = Fx::looks)
+
+    /** One-tap auto enhance (tones + a little colour). */
+    private fun auto() = SimpleTool("Auto", listOf(s("Strength", 0, 100, 70), s("Colour boost", 0, 100, 30)), fx = Fx::auto)
 
     private fun tune() = SimpleTool(
         "Tune",

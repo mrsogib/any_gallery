@@ -119,6 +119,51 @@ object Fx {
 
     fun details(src: Bitmap, t: SimpleTool) = grade(src, Tn(structure = t.v(0).toFloat(), sharp = t.v(1).toFloat()))
 
+    /**
+     * One-tap "Auto": stretches the tones so the darkest 0.5 % become black and the lightest 0.5 % white,
+     * nudges the overall brightness towards a pleasant middle, and adds a little colour.
+     * v(0) = strength (how much of the correction is used), v(1) = colour boost.
+     */
+    fun auto(src: Bitmap, t: SimpleTool): Bitmap? {
+        val k = t.v(0) / 100f
+        if (k == 0f) return null
+        val w = src.width; val h = src.height
+        val a = Pix.read(src)
+        val hist = IntArray(256)
+        val step = maxOf(1, a.size / 400000)            // a sample is enough for the histogram
+        var n = 0
+        var i = 0
+        while (i < a.size) {
+            val p = a[i]
+            hist[((((p shr 16) and 255) * 77 + ((p shr 8) and 255) * 151 + (p and 255) * 28) shr 8).coerceIn(0, 255)]++
+            n++; i += step
+        }
+        var acc = 0; var lo = 0
+        while (lo < 254 && acc + hist[lo] < n * 0.005) { acc += hist[lo]; lo++ }
+        acc = 0; var hi = 255
+        while (hi > lo + 8 && acc + hist[hi] < n * 0.005) { acc += hist[hi]; hi-- }
+        var mean = 0.0
+        for (v in 0..255) mean += hist[v] * ((v - lo).toDouble() / (hi - lo)).coerceIn(0.0, 1.0)
+        mean /= n
+        val gamma = if (mean in 0.03..0.97) (Math.log(0.46) / Math.log(mean)).coerceIn(0.6, 1.6) else 1.0
+        val lut = IntArray(256) { v ->
+            val x = ((v - lo).toDouble() / (hi - lo)).coerceIn(0.0, 1.0)
+            val y = Math.pow(x, gamma) * 255.0
+            (v * (1f - k) + y * k).toInt().coerceIn(0, 255)
+        }
+        val sat = 1f + 0.6f * (t.v(1) / 100f) * k
+        Par.rows(h) { y0, y1 ->
+            for (idx in y0 * w until y1 * w) {
+                val p = a[idx]
+                var r = lut[(p shr 16) and 255].toFloat(); var g = lut[(p shr 8) and 255].toFloat(); var b = lut[p and 255].toFloat()
+                val l = Pix.lum(r, g, b)
+                r = l + (r - l) * sat; g = l + (g - l) * sat; b = l + (b - l) * sat
+                a[idx] = Pix.pack(r, g, b)
+            }
+        }
+        return Pix.bitmap(a, w, h)
+    }
+
     val lookNames = listOf(
         "Original", "Portrait", "Smooth", "Pop", "Accentuate", "Faded Glow",
         "Morning", "Bright", "Fine Art", "Push", "Structure", "Silhouette"

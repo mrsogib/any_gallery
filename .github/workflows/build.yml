@@ -21,3 +21,18 @@ jobs:
         with:
           name: any_gallery_debug_apk
           path: app/build/outputs/apk/debug/app-debug.apk
+      # What: API level check. How: runs after the APK is uploaded; continue-on-error keeps the run green.
+      # Why: the check must never stop the APK build.
+      - name: Android Lint (API level check)
+        continue-on-error: true
+        run: gradle lintDebug --no-daemon
+      # What: saves the report. How: if: always() uploads even after a lint failure. Why: to read the findings.
+      - name: Upload lint report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: any_gallery-lint-report
+          path: |
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.xml
+          if-no-files-found: ignore

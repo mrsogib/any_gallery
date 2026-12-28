@@ -18,6 +18,10 @@ class ZoomImageView(ctx: Context) : AppCompatImageView(ctx) {
 
     var onTap: (() -> Unit)? = null
     var zoomEnabled = true            // videos show a still frame: no zoom needed
+    var doubleTapZoom = true          // Settings > Photo viewer > Double-tap to zoom
+    /** Vertical flick while the picture is not zoomed (Settings > Photo viewer). null = gesture off. */
+    var onSwipeUp: (() -> Unit)? = null
+    var onSwipeDown: (() -> Unit)? = null
 
     private val m = Matrix()
     private val rect = RectF()
@@ -35,8 +39,16 @@ class ZoomImageView(ctx: Context) : AppCompatImageView(ctx) {
         override fun onDown(e: MotionEvent): Boolean = true
         override fun onSingleTapConfirmed(e: MotionEvent): Boolean { onTap?.invoke(); return true }
         override fun onDoubleTap(e: MotionEvent): Boolean {
-            if (!zoomEnabled) return true
+            if (!zoomEnabled || !doubleTapZoom) return true
             if (relativeZoom() > 1.05f) resetFit() else zoomBy(2.5f / relativeZoom(), e.x, e.y)
+            return true
+        }
+        override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+            // a clear up / down flick on the un-zoomed picture
+            if (relativeZoom() > 1.05f || Math.abs(vy) < 1200f || Math.abs(vy) < 2f * Math.abs(vx)) return false
+            val cb = if (vy < 0) onSwipeUp else onSwipeDown
+            if (cb == null) return false
+            cb.invoke()
             return true
         }
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, dx: Float, dy: Float): Boolean {
